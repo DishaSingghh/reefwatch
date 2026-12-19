@@ -136,6 +136,9 @@ class CoralNetClient:
 
     def _get(self, url: str, polite: bool = True, **kw) -> requests.Response:
         """GET with retries. ``polite`` requests (CoralNet pages) are spaced out."""
+        short = url.split("?")[
+            0
+        ]  # signed URLs are long and carry temporary keys: keep them out of logs
         for attempt in range(self.max_retries + 1):
             if polite:
                 # Several download threads share one client; the lock keeps CoralNet page
@@ -157,9 +160,9 @@ class CoralNetClient:
                 if retry_after.isdigit():
                     self.sleep(float(retry_after))
             pause = self.min_interval_s * 2 ** (attempt + 1)
-            log.warning("%s: %s, retry %d in %.0f s", url, err, attempt + 1, pause)
+            log.warning("%s: %s, retry %d in %.0f s", short, err[:120], attempt + 1, pause)
             self.sleep(pause)
-        raise FetchError(f"{url}: {err}")
+        raise FetchError(f"{short}: {err[:200]}")
 
     def login(self, username: str, password: str) -> bool:
         """Sign in; returns True when the page afterwards shows 'Sign out'."""
