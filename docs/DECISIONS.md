@@ -67,3 +67,21 @@ One dated entry per decision. Never edit an old entry; add a new one that supers
 - Tier M keeps a cap of 4000 and reaches every target with 29,673 images.
 - The test tier (from ReefNet's own test split) uses a cap of 300: 2,728 images, every class but
   one at target. Some classes are tiny in the test split (Seriatopora has 3 points).
+
+## 2026-12-19 — Fetching CoralNet images and cutting patches
+
+- Images are found on CoralNet by name inside their source (CoralNet's "image name contains"
+  search, then an exact match on the name without extension: ReefNet lists `P8280226.png` where
+  CoralNet has `P8280226.JPG`). The full-size file comes from the image's page.
+- Source IDs are fixed in `configs/coralnet_sources.yaml` (68 sources across S, M and test).
+  Five sources were renamed on CoralNet since ReefNet was built; three are now private and can't be
+  downloaded: Maunalua Bay Nearshore (official) (4 images in S), CREP-REA NWHI 2017 Tiny Photos
+  (2 in S) and Southern Arabian Gulf Biodiversity Assessment 2019 (192 in the test subset). Those
+  images stay in the fetch log with status `source_private`.
+- ReefNet `Row`/`Column` are full-resolution pixels (y, x) and `Resolution` is width x height
+  (checked on one image: 4608 x 3456 = 15,925,248). A downloaded image whose size differs is logged
+  as `size_mismatch` and not cut.
+- Patches: 512 px square centred on the point, mirrored at the image edge (flag `padded`), shrunk to
+  256 px, JPEG quality 90. Points outside the image are kept with `patch_status = outside_image`.
+- At least 1.5 s between CoralNet page requests. Originals are not kept by default (disk space);
+  a perceptual hash of each image is logged for de-duplication.
