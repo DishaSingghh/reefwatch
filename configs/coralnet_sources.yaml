@@ -1,0 +1,73 @@
+# ReefNet source name -> CoralNet source ID, for every source in the S, M and test subsets.
+# Most IDs come from CoralNet's public source list (by exact name, 2026-12-19). Sources renamed or
+# made private since ReefNet was built were matched with ReefNet's Overview_Sources_for_Image_Download.csv
+# on Hugging Face and checked by opening the source page; those carry a note.
+sources:
+  "2Maldives_2Katie": {id: 3551}
+  "403 He'eia Restoration": {id: 1990}
+  "403 Heʻeia Restoration '21": {id: 2682}
+  "Ant": {id: 3424}
+  "Antigua_weird": {id: 3412}
+  "BTS_DEF": {id: 4148}
+  "Cape Maeda2021": {id: 2759}
+  "Capstone 2023": {id: 3704}
+  "carib": {id: 3363}
+  "carib_bitbybit": {id: 3446}
+  "Chao Jing Park Surveys 潮境公園調查": {id: 4250}
+  "CoralNet": {id: 3420}
+  "CoralNet_Assistance_Test_0921": {id: 2297}
+  "CREP-REA HAWAII": {id: 372}
+  "CREP-REA HAWAII_v2": {id: 1579, note: "public; renamed on CoralNet to \"ESD_REA_HAWAII_v2\""}
+  "CREP-REA MARIANAS": {id: 373}
+  "CREP-REA NWHI 2017 Tiny Photos": {id: 1376, note: "private on CoralNet (checked 2026-12-19)"}
+  "CREP-REA SAMOA_PRIA": {id: 295, note: "public; CoralNet name \"CREP-REA SAMOA/PRIA\""}
+  "CREP-REA SAMOA_PRIA v2": {id: 1288, note: "public; renamed on CoralNet to \"ESD_REA_SAMOA_PRIA_v2\""}
+  "curacao": {id: 3414}
+  "ESD_REA_MARIANA_v2": {id: 3371}
+  "French Polynesia SEA Reef Surveys": {id: 3697, note: "public; renamed on CoralNet to \"French Polynesia SEA Reef Surveys, 2016-2023\""}
+  "Hawaii_Leleiwi": {id: 3373}
+  "island wide": {id: 3357}
+  "Kahekili": {id: 554}
+  "mal100": {id: 3499}
+  "Maldives_2021": {id: 2795}
+  "Maldives_2022": {id: 3401}
+  "maldives_bbb5": {id: 3555}
+  "Maldives_bitbybit3": {id: 3497}
+  "maldives_check2021": {id: 3417}
+  "Maldives_Katie": {id: 3460}
+  "maldives_theirs2": {id: 3421}
+  "Maui_Honolua": {id: 2715}
+  "Maui_Kanahena Bay": {id: 2864}
+  "Maui_Mahinahina": {id: 2859}
+  "Maui_Molokini": {id: 2863}
+  "Maui_Olowalu": {id: 2861}
+  "Maui_Papa'ula": {id: 2716}
+  "Maui_Puamana": {id: 2874}
+  "Maunalua Bay Nearshore (official)": {id: 3341, note: "private on CoralNet (checked 2026-12-19)"}
+  "micro_bbb4": {id: 3554}
+  "Micro_challenge": {id: 3015}
+  "micro_combined": {id: 3058}
+  "Micronesia_2022": {id: 3411}
+  "Micronesia_bitbybit2": {id: 3478}
+  "MLC2008": {id: 3498}
+  "Moreton Bay Transects": {id: 3298}
+  "North Shore Disease Surveys": {id: 3519}
+  "Okinawa Coral Reef Conservation2017-18": {id: 843}
+  "Okinawa Coral Reef Conservation2019-20": {id: 1645}
+  "Penida benthic surveys": {id: 3606, note: "public; renamed on CoralNet to \"Project Penida benthic surveys\""}
+  "Pohnpei": {id: 3425}
+  "REEFolution Kenya": {id: 3354}
+  "Sint Eustatius": {id: 1783}
+  "Southern Arabian Gulf Biodiversity Assessment 2019": {id: 1713, note: "private on CoralNet (checked 2026-12-19)"}
+  "Southern Line Islands": {id: 3064}
+  "STINAPA GCRMN": {id: 3932}
+  "Tonga": {id: 1388}
+  "Tonga_2022-08 & Samoa_2022-09 & Samoa_2019-12 & Samoa_2017-12": {id: 3567}
+  "USSGuardianWreck": {id: 155}
+  "Valentina Rocha": {id: 3402}
+  "Vamizi": {id: 3063}
+  "WAPA Coral Inventory 2.0": {id: 3361}
+  "WAPA Interns": {id: 2744}
+  "WAPA RFI": {id: 3577}
+  "WAPA RFM": {id: 2112}
+  "WSU West Hawaii": {id: 109}

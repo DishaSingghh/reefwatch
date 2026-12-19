@@ -29,6 +29,19 @@ patches:
   jpeg_quality: 90
   shard_size: 10000
 
+coralnet:
+  base_url: https://coralnet.ucsd.edu
+  sources: configs/coralnet_sources.yaml   # ReefNet source name -> CoralNet source ID
+  min_interval_s: 1.5     # pause between CoralNet page requests; be gentle with a free service
+  timeout_s: 60
+  max_retries: 4          # on 429/5xx/network errors, with growing pauses
+  max_search_pages: 5
+  user_agent: reefwatch-personal-project (python-requests)
+  keep_images: false      # true keeps full-size originals in `images` (several GB per 1,000 images)
+  images: data/raw/coralnet
+  parts: data/patches/parts       # one Parquet of patches per image; reruns skip these
+  fetch_log: data/interim/coralnet_fetch_log.csv
+
 dedup:
   phash_hamming_threshold: 8   # calibrate on real duplicates, record in docs/DECISIONS.md
 
