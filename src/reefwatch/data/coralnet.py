@@ -18,6 +18,7 @@ from __future__ import annotations
 import logging
 import os
 import re
+import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -128,6 +129,7 @@ class CoralNetClient:
     sleep: Callable[[float], None] = time.sleep
     clock: Callable[[], float] = time.monotonic
     _last: float = field(default=-1e9, init=False)
+    _lock: threading.Lock = field(default_factory=threading.Lock, init=False, repr=False)
 
     def __post_init__(self) -> None:
         self.session.headers["User-Agent"] = self.user_agent
@@ -136,10 +138,13 @@ class CoralNetClient:
         """GET with retries. ``polite`` requests (CoralNet pages) are spaced out."""
         for attempt in range(self.max_retries + 1):
             if polite:
-                wait = self._last + self.min_interval_s - self.clock()
-                if wait > 0:
-                    self.sleep(wait)
-                self._last = self.clock()
+                # Several download threads share one client; the lock keeps CoralNet page
+                # requests one at a time and spaced out, whatever the number of threads.
+                with self._lock:
+                    wait = self._last + self.min_interval_s - self.clock()
+                    if wait > 0:
+                        self.sleep(wait)
+                    self._last = self.clock()
             try:
                 r = self.session.get(url, timeout=self.timeout_s, **kw)
             except requests.RequestException as e:  # network hiccup: retry

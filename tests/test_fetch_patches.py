@@ -188,3 +188,12 @@ def test_pack_writes_shards_in_subset_order(world):
     # Packing again replaces the old shards instead of adding to them.
     assert pack_tier(world["subset"], world["log"], world["parts"], world["out"], 100) == 4
     assert len(list(world["out"].glob("patches_*.parquet"))) == 1
+
+
+def test_parallel_downloads_give_the_same_log(world):
+    # Several download threads must still give one log line per image with the same statuses.
+    counts = run(world, workers=3)
+    assert counts.sum() == 5
+    log = read_log(world["log"]).set_index("Image_name")["status"]
+    assert log["a1.png"] == "ok" and log["b1.png"] == "source_private"
+    assert len(read_log(world["log"])) == 5
