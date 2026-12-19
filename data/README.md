@@ -15,8 +15,12 @@ Nothing in this folder is committed except this README and the split ID lists in
 
 1. **ReefNet annotations**: <https://huggingface.co/datasets/ReefNet/ReefNet-1.0>
    → `raw/All_ReefNet_annotations.csv`, plus `ReefNet_labelmapping.xlsx`.
-   Images are not on HF; they are crawled from CoralNet with the authors' crawler (needs a CoralNet
-   account, credentials in `.env`).
+   Images are not on HF. `python -m reefwatch.data.fetch_patches --tiers S test` downloads the
+   subset images from CoralNet and cuts the patches (public sources need no login; optional
+   credentials go in `.env`). It can be stopped and restarted; `interim/coralnet_fetch_log.csv`
+   records every image's status (`ok`, `not_found`, `source_private`, `download_error`, ...).
+   Output: `patches/parts/<source_id>/<image_id>.parquet` per image, then shards in
+   `patches/<tier>/patches_00000.parquet` ...
 2. **Red Sea Global test set**: `ReefNet_RSG-TestDataset_images.zip` from the same HF page → `raw/`.
 3. **Moorea Labeled Corals**: EDI package `knb-lter-mcr.5006`
    (<https://portal.edirepository.org/nis/mapbrowse?packageid=knb-lter-mcr.5006.3>) → `raw/mlc/`.
