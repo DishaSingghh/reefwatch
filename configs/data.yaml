@@ -36,6 +36,7 @@ coralnet:
   timeout_s: 60
   max_retries: 4          # on 429/5xx/network errors, with growing pauses
   max_search_pages: 5
+  download_workers: 4     # image files downloaded at once (pages are still one at a time)
   user_agent: reefwatch-personal-project (python-requests)
   keep_images: false      # true keeps full-size originals in `images` (several GB per 1,000 images)
   images: data/raw/coralnet

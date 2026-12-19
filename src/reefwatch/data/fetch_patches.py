@@ -24,6 +24,8 @@ import csv
 import io
 import logging
 import os
+import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -228,6 +230,8 @@ def fetch_tier(
     images_dir: Path | None = None,
     limit: int | None = None,
     retry: bool = False,
+    workers: int = 1,
+    progress_every: int = 10,
 ) -> pd.Series:
     """Fetch every image of ``subset`` not yet finished. Returns status counts for this call."""
     done = read_log(log_path)
@@ -248,26 +252,35 @@ def fetch_tier(
     groups = points.groupby(KEY, sort=False)
     private: set[int] = set()
     counts: dict[str, int] = {}
-    for k, (source, name) in enumerate(todo, 1):
+
+    def job(source: str, name: str) -> dict:
         group = groups.get_group((source, name))
         pts = group[POINT_COLUMNS]
         res = pd.to_numeric(group["Resolution"], errors="coerce").dropna()
         resolution = int(res.iloc[0]) if len(res) else None
         sid = source_ids.get(source)
         if sid in private:  # don't ask again for a source we already know is closed
-            row = {"CoralNet_source": source, "Image_name": name, "source_id": sid,
-                   "n_points": len(pts), "status": "source_private"}  # fmt: skip
-        else:
-            row = process_image(
-                client, source, name, sid, pts, resolution, cfg, parts_dir, images_dir
-            )
-        if row["status"] == "source_private":
-            private.add(sid)
-        row["fetched_at"] = datetime.now(UTC).isoformat(timespec="seconds")
-        append_log(log_path, row)
-        counts[row["status"]] = counts.get(row["status"], 0) + 1
-        if k % 25 == 0 or k == len(todo):
-            log.info("%d/%d  %s", k, len(todo), counts)
+            return {"CoralNet_source": source, "Image_name": name, "source_id": sid,
+                    "n_points": len(pts), "status": "source_private"}  # fmt: skip
+        return process_image(client, source, name, sid, pts, resolution, cfg, parts_dir, images_dir)
+
+    # Downloads from CoralNet's storage are the slow part, so several run at once. CoralNet page
+    # requests stay one at a time (the client's lock). Log lines are written here, in one thread.
+    start = time.monotonic()
+    with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
+        futures = [pool.submit(job, s, n) for s, n in todo]
+        for k, fut in enumerate(as_completed(futures), 1):
+            row = fut.result()
+            if row["status"] == "source_private":
+                private.add(row["source_id"])
+            row["fetched_at"] = datetime.now(UTC).isoformat(timespec="seconds")
+            append_log(log_path, row)
+            counts[row["status"]] = counts.get(row["status"], 0) + 1
+            if k % progress_every == 0 or k == len(todo):
+                per_image = (time.monotonic() - start) / k
+                left_h = per_image * (len(todo) - k) / 3600
+                log.info("%d/%d  %.0f s/image, ~%.1f h left  %s",
+                         k, len(todo), per_image, left_h, counts)  # fmt: skip
     return pd.Series(counts, dtype=int)
 
 
@@ -320,6 +333,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--step", choices=["fetch", "pack", "all"], default="all")
     parser.add_argument("--limit", type=int, default=None, help="fetch at most N images (trial)")
     parser.add_argument("--retry", action="store_true", help="also retry not_found/private/...")
+    parser.add_argument("--workers", type=int, default=None, help="parallel downloads")
     args = parser.parse_args(argv)
 
     cfg = OmegaConf.load(args.config)
@@ -368,6 +382,7 @@ def main(argv: list[str] | None = None) -> None:
                 images_dir,
                 args.limit,
                 args.retry,
+                workers=args.workers or cn.download_workers,
             )
             log.info("tier %s fetch: %s", tier, counts.to_dict())
         if args.step in ("pack", "all"):
