@@ -21,6 +21,8 @@ Nothing in this folder is committed except this README and the split ID lists in
    records every image's status (`ok`, `not_found`, `source_private`, `download_error`, ...).
    Output: `patches/parts/<source_id>/<image_id>.parquet` per image, then shards in
    `patches/<tier>/patches_00000.parquet` ...
+   On a slow home connection, run it on Google Colab instead with
+   `notebooks/04_fetch_patches_colab.ipynb` (data root on Google Drive, `--root`).
 2. **Red Sea Global test set**: `ReefNet_RSG-TestDataset_images.zip` from the same HF page → `raw/`.
 3. **Moorea Labeled Corals**: EDI package `knb-lter-mcr.5006`
    (<https://portal.edirepository.org/nis/mapbrowse?packageid=knb-lter-mcr.5006.3>) → `raw/mlc/`.

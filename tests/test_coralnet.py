@@ -117,3 +117,11 @@ def test_load_env(tmp_path, monkeypatch):
     monkeypatch.delenv("CORALNET_PASSWORD", raising=False)
     assert load_env(env) == {"CORALNET_USERNAME": "someone", "CORALNET_PASSWORD": "p=w"}
     assert load_env(tmp_path / "missing") == {}
+
+
+def test_signed_url_query_is_kept_out_of_errors():
+    client, _ = make_client({"s3.example": (503, "")})
+    client.max_retries = 0
+    with pytest.raises(FetchError) as e:
+        client.download("https://s3.example/a.JPG?Signature=SECRET&x-amz-security-token=T")
+    assert "SECRET" not in str(e.value) and "s3.example/a.JPG" in str(e.value)

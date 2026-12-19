@@ -329,6 +329,7 @@ def main(argv: list[str] | None = None) -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", datefmt="%H:%M:%S")
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--config", default="configs/data.yaml")
+    parser.add_argument("--root", default=None, help="data root, e.g. a Google Drive folder")
     parser.add_argument("--tiers", nargs="+", default=["S"])
     parser.add_argument("--step", choices=["fetch", "pack", "all"], default="all")
     parser.add_argument("--limit", type=int, default=None, help="fetch at most N images (trial)")
@@ -337,7 +338,7 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
 
     cfg = OmegaConf.load(args.config)
-    root = Path(cfg.paths.root)
+    root = Path(args.root or cfg.paths.root)
     cn = cfg.coralnet
     log_path = root / cn.fetch_log
     parts_dir = root / cn.parts
@@ -361,7 +362,7 @@ def main(argv: list[str] | None = None) -> None:
             log.info("CoralNet sign-in as %s: %s", user, "ok" if ok else "FAILED (continuing)")
         else:
             log.info("No CoralNet login in .env; public sources only")
-        source_ids = load_source_ids(root / cn.sources)
+        source_ids = load_source_ids(cn.sources)
         points = pd.read_parquet(
             interim / "reefnet_points.parquet", columns=[*KEY, *POINT_COLUMNS, "Resolution"]
         )
