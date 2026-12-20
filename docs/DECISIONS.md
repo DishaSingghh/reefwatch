@@ -135,3 +135,6 @@ One dated entry per decision. Never edit an old entry; add a new one that supers
   sampler (add log(pi/pi_s)), then one temperature is fitted on cal (NLL). For the macro-recall
   report, logit adjustment z - tau·log(pi) with tau picked on val from -0.5 to 2 in steps of 0.25.
   ECE uses 15 equal-width bins.
+- Fast baseline (`reefwatch.models.probe`): frozen DINOv2 ViT-B/14 at 224 px, feature = class token
+  + mean patch token (1,536 values), standardised, multinomial logistic regression with C from
+  {0.01, 0.1, 1, 10} picked on val macro recall over the genera. No class weighting.

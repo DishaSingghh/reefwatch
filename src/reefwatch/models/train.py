@@ -255,6 +255,7 @@ def train(cfg) -> dict:
         "best_" + cfg.select_metric: best,
         "classes": names,
         "train_class_counts": np.bincount(tr["label"], minlength=len(names)).tolist(),
+        "sampler": "sqrt",
         "config": OmegaConf.to_container(cfg, resolve=True),
     }
     (out_dir / "summary.json").write_text(json.dumps(summary, indent=1))

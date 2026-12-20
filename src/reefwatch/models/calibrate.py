@@ -89,6 +89,8 @@ def calibrate_run(run: Path) -> dict:
     summary = json.loads((run / "summary.json").read_text())
     names = summary["classes"]
     pi, pi_s = priors(np.array(summary["train_class_counts"]))
+    if summary.get("sampler") == "none":  # trained on the real class shares: nothing to undo
+        pi_s = pi
     val, cal = np.load(run / "logits_val.npz"), np.load(run / "logits_cal.npz")
 
     z_cal = prior_correct(cal["logits"], pi, pi_s)
