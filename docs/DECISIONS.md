@@ -131,3 +131,7 @@ One dated entry per decision. Never edit an old entry; add a new one that supers
   calibration. Test patches are not exported by default.
 - Patches are exported once per Colab session from the per-image Parquet files on Drive to local
   JPEG files, because Drive is too slow for random access.
+- Calibration (`reefwatch.models.calibrate`): logits are first corrected for the square-root
+  sampler (add log(pi/pi_s)), then one temperature is fitted on cal (NLL). For the macro-recall
+  report, logit adjustment z - tau·log(pi) with tau picked on val from -0.5 to 2 in steps of 0.25.
+  ECE uses 15 equal-width bins.
