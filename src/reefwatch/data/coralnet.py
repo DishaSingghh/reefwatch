@@ -31,7 +31,8 @@ import requests
 log = logging.getLogger(__name__)
 
 RETRY_STATUS = {429, 500, 502, 503, 504}
-NO_PERMISSION = "don't have permission to view this page"
+# The page escapes the apostrophe in "don't" (&#x27;), so match the part after it.
+NO_PERMISSION = "permission to view this page"
 
 
 class SourcePrivate(Exception):

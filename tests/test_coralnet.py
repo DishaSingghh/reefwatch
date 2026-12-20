@@ -21,7 +21,8 @@ SEARCH = """<html><body>Showing 1-2 of 2
 VIEW = """<html><body><div id="original_image_container" style="display:none;">
 <img src="https://s3.example/media/images/abc.JPG?sig=1"></div>
 <img src="https://s3.example/media/images/abc.JPG.800x0_q85.jpg"></body></html>"""
-PRIVATE = "<html><body>Sorry, you don't have permission to view this page.</body></html>"
+# As CoralNet sends it: the apostrophe arrives as an HTML entity.
+PRIVATE = "<p>Sorry, you don&#x27;t have permission to view this page.</p>"
 
 
 class FakeSession:
