@@ -85,3 +85,16 @@ One dated entry per decision. Never edit an old entry; add a new one that supers
   256 px, JPEG quality 90. Points outside the image are kept with `patch_status = outside_image`.
 - At least 1.5 s between CoralNet page requests. Originals are not kept by default (disk space);
   a perceptual hash of each image is logged for de-duplication.
+
+## 2026-12-20 — Manifests and duplicate images
+
+- `data/manifests/images.parquet` lists every image of the S and test subsets, with a `status`;
+  failed and removed images stay in it. `points.parquet` lists every point of every image that has
+  a patch file; `usable` marks the ones to train or test on.
+- Duplicates are found from the 64-bit pHash of each full image (computed before patches are cut).
+  Two images are linked when their hashes differ in at most 8 bits, or when two ReefNet names point
+  to the same CoralNet image. Linked images form groups, and each group keeps one image: a test
+  image before a training image (so no training copy of a test photo survives), then the one with
+  more patches. Removed images get `status = duplicate` and `dup_of`.
+- The threshold of 8 is provisional. [UNVERIFIED — check: open the closest pairs in
+  `dup_pairs.csv` around distances 6 to 12 and record where real duplicates stop.]

@@ -45,6 +45,7 @@ coralnet:
 
 dedup:
   phash_hamming_threshold: 8   # calibrate on real duplicates, record in docs/DECISIONS.md
+  review_max_dist: 16          # dup_pairs.csv lists pairs up to this distance for checking by eye
 
 split:
   seed: 42
