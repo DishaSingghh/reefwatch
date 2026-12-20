@@ -49,6 +49,8 @@ dedup:
 
 split:
   seed: 42
+  test_folds: 7       # group protocol: 1/7 of source groups (about 15%) held out as test
+  holdout_folds: 5    # 1/5 of what is left goes to val + cal (half each), the rest is train
 
 mlc:
   # File-name pattern with named groups. `quadrat` and `year` are required; `site`, `habitat`,
