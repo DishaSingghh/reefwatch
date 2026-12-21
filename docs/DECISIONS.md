@@ -113,3 +113,28 @@ One dated entry per decision. Never edit an old entry; add a new one that supers
 - `cal` is kept apart for temperature scaling and conformal thresholds.
 - `data/splits/TEST_HASH.txt` holds the SHA-256 of each protocol's sorted test ids. The split script
   refuses to write a different test set unless run with `--force`, which needs an entry here.
+
+## 2026-12-20 — Patch classifier training setup
+
+- One classifier head over 54 classes: the 48 coral genera (`L2:<genus>`) and the 6 functional
+  groups (`L1:<group>`) for points without a genus, in `configs/taxonomy.yaml` order. L1 comes from
+  the class (every genus is hard coral), so one model serves both levels.
+- Reported after every epoch on val: macro recall (balanced accuracy) over the coral genera, and
+  over the L1 groups without `other`, each with its class count. The best epoch is chosen on the
+  genus macro recall.
+- Default recipe from the guide: ConvNeXt-T (`convnext_tiny.fb_in22k_ft_in1k`), 224 px input
+  cropped from the 256 px patch with the centre moved at most 16 px, flips and 90° turns, mild
+  colour jitter and blur; square-root class sampler; label smoothing 0.1; drop-path 0.1; AdamW
+  (backbone 1e-4, head 1e-3, weight decay 0.05), 1 epoch warm-up then cosine; fp16 on GPU;
+  gradient clip 1.0; 5 epochs for tier S, early stop after 4 epochs without improvement.
+- Training reads train and val only; the best model's logits on val and cal are saved for
+  calibration. Test patches are not exported by default.
+- Patches are exported once per Colab session from the per-image Parquet files on Drive to local
+  JPEG files, because Drive is too slow for random access.
+- Calibration (`reefwatch.models.calibrate`): logits are first corrected for the square-root
+  sampler (add log(pi/pi_s)), then one temperature is fitted on cal (NLL). For the macro-recall
+  report, logit adjustment z - tau·log(pi) with tau picked on val from -0.5 to 2 in steps of 0.25.
+  ECE uses 15 equal-width bins.
+- Fast baseline (`reefwatch.models.probe`): frozen DINOv2 ViT-B/14 at 224 px, feature = class token
+  + mean patch token (1,536 values), standardised, multinomial logistic regression with C from
+  {0.01, 0.1, 1, 10} picked on val macro recall over the genera. No class weighting.

@@ -1,0 +1,28 @@
+# Frozen DINOv2 features + logistic regression (fast baseline). Override like the fine-tune:
+#   --set data.root=/content/drive/MyDrive/reefwatch data.patches=/content/patches out_dir=...
+seed: 0
+device: auto
+out_dir: results/dinov2_probe_s_official
+
+data:
+  root: .
+  manifests: data/manifests
+  protocol: official
+  taxonomy: configs/taxonomy.yaml
+  patches: data/patches/jpg
+  table: null
+  img_size: 224
+
+model:
+  name: vit_base_patch14_dinov2.lvd142m
+  pretrained: true
+
+probe:
+  c_grid: [0.01, 0.1, 1, 10]   # chosen on val
+  max_iter: 1000
+
+batch_size: 256
+amp: true
+workers: 2
+log_every: 50
+select_metric: macro_recall_l2

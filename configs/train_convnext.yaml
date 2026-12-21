@@ -1,0 +1,37 @@
+# Patch classifier fine-tune. Override on the command line, e.g.
+#   --set data.root=/content/drive/MyDrive/reefwatch data.patches=/content/patches out_dir=... seed=1
+seed: 0
+device: auto            # "cpu" forces the CPU
+out_dir: results/convnext_s_official_seed0   # checkpoints, history.csv, logits; put it on Drive in Colab
+
+data:
+  root: .               # data root holding data/manifests (Drive folder in Colab)
+  manifests: data/manifests
+  protocol: official    # official | group (see docs/DECISIONS.md, Splits)
+  taxonomy: configs/taxonomy.yaml
+  patches: data/patches/jpg   # local folder made by `python -m reefwatch.data.datasets --out ...`
+  table: null           # optional prepared training table (used by tests)
+  img_size: 224         # train/eval input; stored patches are 256 px
+  max_shift: 16         # px the crop centre may move in training
+
+model:
+  name: convnext_tiny.fb_in22k_ft_in1k   # timm name
+  pretrained: true
+  drop_path: 0.1
+
+optim:
+  lr_backbone: 1.0e-4
+  lr_head: 1.0e-3
+  weight_decay: 0.05
+  warmup_epochs: 1
+  label_smoothing: 0.1
+  grad_clip: 1.0
+
+batch_size: 128
+epochs: 5               # tier S; 15 for tier M
+patience: 4             # early stop on the selection metric
+select_metric: macro_recall_l2
+amp: true               # fp16 autocast on GPU (T4 has no fast bf16)
+workers: 2              # Colab has 2 CPU cores
+log_every: 50
+max_train_batches: null # cap batches per epoch for a quick trial run
