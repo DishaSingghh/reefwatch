@@ -98,3 +98,18 @@ One dated entry per decision. Never edit an old entry; add a new one that supers
   more patches. Removed images get `status = duplicate` and `dup_of`.
 - The threshold of 8 is provisional. [UNVERIFIED — check: open the closest pairs in
   `dup_pairs.csv` around distances 6 to 12 and record where real duplicates stop.]
+
+## 2026-12-20 — Splits
+
+- Two protocols, both written to `data/manifests/splits.parquet` and `data/splits/<protocol>_<split>.txt`
+  (image ids `<source_id>/<image_id>`):
+  - `official`: ReefNet's `Train_or_Test = Test` images (the test tier) are test. The training tier
+    is divided image by image into train / val / cal (80 / 10 / 10), stratified by each image's most
+    common class. Comparable with ReefNet's within-source setup on a subset ("same protocol, not
+    identical data").
+  - `group`: whole sources go to one split. Sources linked by a duplicate group count as one.
+    About 1/7 of the groups are test, 1/5 of the rest are divided into val and cal, the rest is
+    train (StratifiedGroupKFold on each group's most common class, seed 42).
+- `cal` is kept apart for temperature scaling and conformal thresholds.
+- `data/splits/TEST_HASH.txt` holds the SHA-256 of each protocol's sorted test ids. The split script
+  refuses to write a different test set unless run with `--force`, which needs an entry here.
