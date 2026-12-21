@@ -26,6 +26,9 @@ Nothing in this folder is committed except this README and the split ID lists in
    Then `python -m reefwatch.data.build_manifest --tiers S test` (or
    `notebooks/05_build_manifest_colab.ipynb`) writes `manifests/images.parquet` and
    `manifests/points.parquet` and marks duplicate images (pHash, see `docs/DECISIONS.md`).
+   `python -m reefwatch.data.splits` then writes `manifests/splits.parquet`, the id lists in
+   `splits/` and `splits/TEST_HASH.txt`. For training, `python -m reefwatch.data.datasets --out DIR`
+   copies the usable patches to local JPEG files (`notebooks/06_train_colab.ipynb`).
 2. **Red Sea Global test set**: `ReefNet_RSG-TestDataset_images.zip` from the same HF page → `raw/`.
 3. **Moorea Labeled Corals**: EDI package `knb-lter-mcr.5006`
    (<https://portal.edirepository.org/nis/mapbrowse?packageid=knb-lter-mcr.5006.3>) → `raw/mlc/`.
