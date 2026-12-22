@@ -117,7 +117,7 @@ def fit(cfg, names: list[str], out_dir: Path) -> dict:
         clf = LogisticRegression(C=float(c), max_iter=cfg.probe.max_iter)
         clf.fit(x["train"], y["train"])
         logits = full_logits(clf, x["val"], len(names))
-        m = macro_recalls(y["val"], logits.argmax(1), names) | {"C": float(c)}
+        m = macro_recalls(y["val"], logits.argmax(1), names, logits) | {"C": float(c)}
         results.append(m)
         log.info("C=%g: %s", c, {k: round(v, 4) for k, v in m.items()})
         if best is None or m.get(cfg.select_metric, -1) > best[0].get(cfg.select_metric, -1):

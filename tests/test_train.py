@@ -94,6 +94,16 @@ def test_macro_recalls_counts_classes():
     assert m["macro_recall_l1"] == pytest.approx(1.0)  # A/B both hard coral; "other" left out
 
 
+def test_within_genus_recall_ignores_non_coral_guesses():
+    names = ["L2:A", "L2:B", "L1:other_algae"]
+    y = np.array([0, 1])
+    # Both coral points are called algae overall, but A and B are ranked right among genera.
+    logits = np.array([[1.0, 0.0, 5.0], [0.0, 1.0, 5.0]])
+    m = macro_recalls(y, logits.argmax(1), names, logits)
+    assert m["macro_recall_l2"] == 0.0
+    assert m["macro_recall_l2_within"] == 1.0
+
+
 def test_train_runs_and_resumes(data):
     root, pts, splits = data
     table = training_table(pts, splits, "official", NAMES)
