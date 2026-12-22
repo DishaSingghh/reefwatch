@@ -50,7 +50,8 @@ def training_table(
     """
     pts = points[points["usable"] & points["class"].notna()].copy()
     uid = pts["source_id"].astype(str) + "/" + pts["image_id"].astype(str)
-    split = splits.set_index("image_uid")[f"split_{protocol}"]
+    # Images that were never downloaded have no id (""): leave them out of the lookup.
+    split = splits[splits["image_uid"] != ""].set_index("image_uid")[f"split_{protocol}"]
     pts["split"] = uid.map(split).fillna("")
     pts = pts[pts["split"] != ""]
     index = {n: i for i, n in enumerate(names)}
