@@ -96,8 +96,17 @@ One dated entry per decision. Never edit an old entry; add a new one that supers
   to the same CoralNet image. Linked images form groups, and each group keeps one image: a test
   image before a training image (so no training copy of a test photo survives), then the one with
   more patches. Removed images get `status = duplicate` and `dup_of`.
-- The threshold of 8 is provisional. [UNVERIFIED — check: open the closest pairs in
-  `dup_pairs.csv` around distances 6 to 12 and record where real duplicates stop.]
+- Threshold checked on the real data (2026-12-21, tiers S + test, 8,354 fetched images): 87 pairs
+  at distance 0 (60 of them across two sources), none at 1 to 7, one at 8, then 5, 57, 574 and 4,560
+  pairs at 10, 12, 14 and 16 (pHash bits are set against the median, so every hash has 32 ones and
+  distances are always even). The pair at 8 was opened by eye and is two different photos; the
+  steep rise from 12 up is the normal spread of different, similar-looking reef photos.
+  The threshold stays at 8: 86 of its 87 flagged pairs are true copies (99%), and the one false
+  match only costs a training image (both images were in the training pool, so it is no leak).
+  The train/test pair at distance 10 was also checked by eye: different photos (a framed quadrat
+  of encrusting coral vs a table coral without a frame), so no near-copy crosses train and test
+  just above the threshold.
+  87 images removed: 60 from S, 27 from the test tier.
 
 ## 2026-12-20 — Splits
 
