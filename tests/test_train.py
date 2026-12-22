@@ -49,6 +49,8 @@ def data(tmp_path):
                         "point_index": p, "class": cls, "usable": p < 3 and iid != 8})  # fmt: skip
         split = {1: "train", 2: "train", 3: "train", 4: "train", 5: "val", 6: "val", 7: "cal"}
         splits.append({"image_uid": f"1/{iid}", "split_official": split.get(iid, "")})
+    # Images that were never downloaded (private source, not found) have an empty id.
+    splits += [{"image_uid": "", "split_official": ""}] * 2
     return tmp_path, pd.DataFrame(pts), pd.DataFrame(splits)
 
 
