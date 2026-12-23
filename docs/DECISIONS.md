@@ -147,6 +147,9 @@ One dated entry per decision. Never edit an old entry; add a new one that supers
 - Fast baseline (`reefwatch.models.probe`): frozen DINOv2 ViT-B/14 at 224 px, feature = class token
   + mean patch token (1,536 values), standardised, multinomial logistic regression with C from
   {0.01, 0.1, 1, 10} picked on val macro recall over the genera. No class weighting.
+  (2026-12-23) The regression is fitted with full-batch L-BFGS in PyTorch on the GPU instead of
+  scikit-learn: same objective (C x summed cross-entropy + 0.5 ||W||^2, bias not penalised, checked
+  against scikit-learn in the tests), but scikit-learn's CPU solver took 27 minutes for one C.
 
 ## 2026-12-22 — Genus metric and first calibration result
 
