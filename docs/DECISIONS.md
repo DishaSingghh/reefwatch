@@ -147,3 +147,15 @@ One dated entry per decision. Never edit an old entry; add a new one that supers
 - Fast baseline (`reefwatch.models.probe`): frozen DINOv2 ViT-B/14 at 224 px, feature = class token
   + mean patch token (1,536 values), standardised, multinomial logistic regression with C from
   {0.01, 0.1, 1, 10} picked on val macro recall over the genera. No class weighting.
+
+## 2026-12-22 — Genus metric and first calibration result
+
+- Two genus scores are reported. `macro_recall_l2`: coral points, best of all 54 classes (a coral
+  point called algae is wrong). `macro_recall_l2_within`: coral points, best coral genus only,
+  which is ReefNet's genus task. Benchmark comparisons use `_within`; the stricter one shows how the
+  full pipeline behaves.
+- First tier S run (ConvNeXt-T, official split, seed 0): temperature 1.025 after the sampler prior
+  correction (NLL on cal 0.988 -> 0.877, ECE 0.024 -> 0.015). Logit adjustment with tau = 1 raised
+  genus macro recall on val from 0.646 to 0.685 but dropped L1 macro recall from 0.747 to 0.515:
+  adjusting all 54 classes pushes algae and sand points towards rare genera. So adjusted logits are
+  used only for the genus benchmark, never for cover.

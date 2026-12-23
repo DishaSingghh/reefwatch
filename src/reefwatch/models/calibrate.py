@@ -107,13 +107,14 @@ def calibrate_run(run: Path) -> dict:
             "ece_calibrated": ece(softmax(z / t, axis=1), y),
         }
     tau, scores = choose_tau(val["logits"], val["labels"], pi, names)
+    adjusted = val["logits"] - tau * np.log(pi)
     out["logit_adjustment"] = {
         "tau": tau,
         "val_macro_recall_l2_by_tau": scores,
-        "val_metrics_raw": macro_recalls(val["labels"], val["logits"].argmax(1), names),
-        "val_metrics_adjusted": macro_recalls(
-            val["labels"], (val["logits"] - tau * np.log(pi)).argmax(1), names
+        "val_metrics_raw": macro_recalls(
+            val["labels"], val["logits"].argmax(1), names, val["logits"]
         ),
+        "val_metrics_adjusted": macro_recalls(val["labels"], adjusted.argmax(1), names, adjusted),
     }
     (run / "calibration.json").write_text(json.dumps(out, indent=1))
     return out

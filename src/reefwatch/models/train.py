@@ -29,6 +29,7 @@ import logging
 import math
 import os
 import time
+import warnings
 from pathlib import Path
 
 import numpy as np
@@ -63,8 +64,16 @@ def lr_lambda(step: int, warmup_steps: int, total_steps: int) -> float:
     return 0.5 * (1 + math.cos(math.pi * min(1.0, progress)))
 
 
-def macro_recalls(y: np.ndarray, pred: np.ndarray, names: list[str]) -> dict:
+def macro_recalls(
+    y: np.ndarray, pred: np.ndarray, names: list[str], logits: np.ndarray | None = None
+) -> dict:
     """Macro recall over L2 classes and over L1 groups (without "other"), with class counts.
+
+    - ``macro_recall_l2``: coral points, prediction = best of all classes (a coral point
+      called "algae" counts as wrong). Stricter than ReefNet's task.
+    - ``macro_recall_l2_within`` (needs ``logits``): coral points, prediction = best coral
+      genus only. This is ReefNet's genus task: "which genus is this coral?".
+    - ``macro_recall_l1``: functional groups, "other" left out.
 
     balanced_accuracy_score averages only over classes present in ``y``, so the number of
     classes is reported next to each value.
@@ -73,13 +82,20 @@ def macro_recalls(y: np.ndarray, pred: np.ndarray, names: list[str]) -> dict:
     l1 = np.array(class_to_l1(names))
     out = {"accuracy": float((y == pred).mean()) if len(y) else float("nan")}
     is_l2 = np.char.startswith(names_arr[y].astype(str), "L2:")
-    if is_l2.any():
-        out["macro_recall_l2"] = float(balanced_accuracy_score(y[is_l2], pred[is_l2]))
-        out["n_classes_l2"] = int(len(np.unique(y[is_l2])))
-    keep = l1[y] != "other"
-    if keep.any():
-        out["macro_recall_l1"] = float(balanced_accuracy_score(l1[y][keep], l1[pred][keep]))
-        out["n_classes_l1"] = int(len(np.unique(l1[y][keep])))
+    with warnings.catch_warnings():
+        # "y_pred contains classes not in y_true" is expected with many rare classes.
+        warnings.simplefilter("ignore", UserWarning)
+        if is_l2.any():
+            out["macro_recall_l2"] = float(balanced_accuracy_score(y[is_l2], pred[is_l2]))
+            if logits is not None:
+                genus_cols = np.flatnonzero(np.char.startswith(names_arr.astype(str), "L2:"))
+                within = genus_cols[logits[is_l2][:, genus_cols].argmax(1)]
+                out["macro_recall_l2_within"] = float(balanced_accuracy_score(y[is_l2], within))
+            out["n_classes_l2"] = int(len(np.unique(y[is_l2])))
+        keep = l1[y] != "other"
+        if keep.any():
+            out["macro_recall_l1"] = float(balanced_accuracy_score(l1[y][keep], l1[pred][keep]))
+            out["n_classes_l1"] = int(len(np.unique(l1[y][keep])))
     return out
 
 
@@ -225,7 +241,7 @@ def train(cfg) -> dict:
                          step + 1, steps_per_epoch, loss_sum / seen,
                          seen / (time.monotonic() - t0), scaler.get_scale())  # fmt: skip
         logits, labels = predict(model, val_loader, device, amp)
-        metrics = macro_recalls(labels, logits.argmax(1), names)
+        metrics = macro_recalls(labels, logits.argmax(1), names, logits)
         metrics |= {"epoch": epoch + 1, "train_loss": loss_sum / max(1, seen),
                     "img_per_s": seen / (time.monotonic() - t0)}  # fmt: skip
         score = metrics.get(cfg.select_metric, float("nan"))
