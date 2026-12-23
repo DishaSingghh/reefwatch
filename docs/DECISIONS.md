@@ -176,3 +176,28 @@ One dated entry per decision. Never edit an old entry; add a new one that supers
   overlap; WEAK = 20+ inliers and ratio 0.10+ with a plausible homography; FAIL otherwise.
   A FAIL does not force REVIEW (real change also breaks registration). Thresholds are starting
   values until checked on negative-control pairs of different quadrats.
+
+## 2026-12-23 — Synthetic stress test
+
+- `reefwatch.perturb.formation` re-renders one photo under different conditions, so the reef is
+  unchanged by construction and any "likely change" answer on such a pair is a false alarm. These
+  pairs always carry `is_synthetic = True` and are reported apart from real pairs.
+- Water follows the revised underwater image formation model (Akkaynak and Treibitz, 2018): an
+  extra slab of dz metres gives `I * exp(-beta_D * dz) + B_inf * (1 - exp(-beta_B * dz))` per
+  colour channel, in linear RGB. Light-based families (water, light spectrum, exposure, strobe
+  falloff) all work in linear RGB; blur, noise and JPEG work on the stored 8-bit image.
+- Eleven families, five severity levels each (configs/perturb.yaml): clear and turbid water,
+  light spectrum, exposure, strobe falloff, defocus, motion blur, sensor noise, JPEG, viewpoint,
+  and a combined family (one water, light, one blur and JPEG at the same level). Blur sizes are
+  set at 1024 px and scale with the image.
+- The whole photo is perturbed before patches are cut, because strobe falloff and viewpoint depend
+  on where a point sits in the frame. Viewpoint moves the points with the same affine transform and
+  marks points that leave the frame (`in_frame = False`) instead of dropping them; the reflected
+  border it creates is never scored.
+- Every call records all parameters, random ones included, and seeds come from SHA-256 of the
+  image id, family and level, so any image can be re-rendered exactly on another machine.
+- Water presets are illustrative design values, not measurements. Before the stress test is
+  reported, levels 1, 3 and 5 are calibrated against the real spread of colour ratios between
+  sources.
+- Pair types: B-null (original, perturbed) for every family and level, and B-null-2 (two different
+  perturbations of one photo), 10 per photo.
