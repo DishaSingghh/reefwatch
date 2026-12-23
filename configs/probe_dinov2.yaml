@@ -18,7 +18,9 @@ model:
   pretrained: true
 
 probe:
-  c_grid: [0.01, 0.1, 1, 10]   # chosen on val
+  # Chosen on val. The first real run peaked at the smallest value (0.01), so the grid now
+  # reaches lower; the best C must not sit at either end of the grid.
+  c_grid: [0.0003, 0.001, 0.003, 0.01, 0.03, 0.1, 1]
   max_iter: 2000    # L-BFGS iterations per C; the log warns if a fit hits this cap
 
 batch_size: 256
