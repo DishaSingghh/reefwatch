@@ -22,6 +22,7 @@ probe:
   # reaches lower; the best C must not sit at either end of the grid.
   c_grid: [0.0003, 0.001, 0.003, 0.01, 0.03, 0.1, 1]
   max_iter: 2000    # L-BFGS iterations per C; the log warns if a fit hits this cap
+  progress_seconds: 60   # a progress line during each fit at most this often
 
 batch_size: 256
 amp: true
