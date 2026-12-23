@@ -1,0 +1,21 @@
+# Image-quality features and pair registration (reefwatch.comparability).
+# Starting values from the project guide; calibrate registration on negative-control pairs
+# (different quadrats, same site and year) and record the result in docs/DECISIONS.md.
+quality:
+  long_side: 1024     # every feature is computed at this size
+  dark_window: 15     # px, window of the green-blue dark channel (haze)
+  uiqm_block: 10      # px, block size of UISM / UIConM
+
+registration:
+  long_side: 1024
+  n_features: 5000    # ORB keypoints per image
+  ratio: 0.75         # Lowe ratio test
+  ransac_px: 5.0      # RANSAC reprojection threshold
+  ok_min_inliers: 50
+  ok_min_ratio: 0.25
+  weak_min_inliers: 20
+  weak_min_ratio: 0.10
+  scale_min: 0.8      # plausible homography: scale and overlap limits
+  scale_max: 1.25
+  min_overlap: 0.6
+  mask_border_frac: 0.0   # ignore this share of each side (e.g. a quadrat frame); 0 = off

@@ -162,3 +162,17 @@ One dated entry per decision. Never edit an old entry; add a new one that supers
   genus macro recall on val from 0.646 to 0.685 but dropped L1 macro recall from 0.747 to 0.515:
   adjusting all 54 classes pushes algae and sand points towards rare genera. So adjusted logits are
   used only for the genus benchmark, never for cover.
+
+## 2026-12-23 — Image quality and registration
+
+- Quality features (`reefwatch.comparability.quality`) are computed at 1024 px on the long side:
+  clipped share, mean grey level, red/green and blue/green ratios of linear light, mean CIELab
+  a*/b* and their length, log Laplacian variance, green-blue dark channel (haze), UCIQE and UIQM.
+  The pair model sees absolute pair differences plus the worse image's sharpness and clipping.
+- UCIQE and UIQM are kept for comparison only; published versions of UIQM disagree on its
+  weights, so ours follows the commonly used form and is marked unverified in the code.
+- Registration (`reefwatch.comparability.registration`): ORB (5,000 keypoints), Lowe ratio 0.75,
+  MAGSAC++ homography (5 px). OK = 50+ inliers, inlier ratio 0.25+, scale 0.8 to 1.25 and 60%+
+  overlap; WEAK = 20+ inliers and ratio 0.10+ with a plausible homography; FAIL otherwise.
+  A FAIL does not force REVIEW (real change also breaks registration). Thresholds are starting
+  values until checked on negative-control pairs of different quadrats.
