@@ -8,13 +8,15 @@ its training time.
    centre crop). Feature = class token concatenated with the mean of the patch tokens
    (2 x 768 = 1,536 numbers). Saved as ``features_<split>.npz``.
 2. ``fit``: standardise the features (mean/std from train), fit a multinomial logistic
-   regression for each C in ``probe.c_grid``, keep the C with the best val macro recall over
-   the coral genera. Writes ``logits_val.npz``, ``logits_cal.npz`` and ``summary.json`` in the
-   same format as the fine-tune, so ``reefwatch.models.calibrate`` works on it too.
+   regression (PyTorch L-BFGS, GPU when available) for each C in ``probe.c_grid``, keep the
+   C with the best val macro recall over the coral genera. Writes ``logits_val.npz``,
+   ``logits_cal.npz`` and ``summary.json`` in the same format as the fine-tune, so
+   ``reefwatch.models.calibrate`` works on it too.
 
 The test split is never embedded.
 
 Run:  python -m reefwatch.models.probe --config configs/probe_dinov2.yaml --set data.root=...
+      (``--step fit`` refits from saved features without embedding again)
 """
 
 from __future__ import annotations
@@ -27,7 +29,6 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 from omegaconf import OmegaConf
-from sklearn.linear_model import LogisticRegression
 from sklearn.preprocessing import StandardScaler
 
 from reefwatch.data.datasets import class_names, training_table
@@ -99,33 +100,84 @@ def embed(cfg, table: pd.DataFrame, out_dir: Path) -> None:
         log.info("embedded %s: %d patches", split, len(df))
 
 
-def full_logits(clf: LogisticRegression, x: np.ndarray, n_classes: int) -> np.ndarray:
-    """Log-probabilities as logits for every class, also ones absent from training (very low)."""
-    logits = np.full((len(x), n_classes), -1e4, dtype=np.float32)
-    logits[:, clf.classes_] = np.maximum(clf.predict_log_proba(x), -1e4)
-    return logits
+class SoftmaxProbe:
+    """Multinomial logistic regression fitted with full-batch L-BFGS in PyTorch (GPU if any).
+
+    Same objective as scikit-learn's ``LogisticRegression(C=C)``: C x (sum of cross-entropy)
+    + 0.5 x ||W||^2, bias not penalised. Written in PyTorch because scikit-learn's CPU solver
+    needed about half an hour per C on 120,000 x 1,536 features; a T4 does it in seconds.
+    Every class in ``n_classes`` gets a column, also classes with no training points.
+    """
+
+    def __init__(self, n_features: int, n_classes: int, device: str = "cpu"):
+        import torch
+
+        self.device = torch.device(device)
+        self.w = torch.zeros(n_features, n_classes, device=self.device, requires_grad=True)
+        self.b = torch.zeros(n_classes, device=self.device, requires_grad=True)
+
+    def fit(self, x: np.ndarray, y: np.ndarray, c: float, max_iter: int = 2000) -> SoftmaxProbe:
+        """Fit (warm-starts from the current weights, so a rising C grid converges faster)."""
+        import torch
+        import torch.nn.functional as F
+
+        xt = torch.as_tensor(x, dtype=torch.float32, device=self.device)
+        yt = torch.as_tensor(y, dtype=torch.long, device=self.device)
+        n = len(yt)
+        # Tight tolerances: stop only when the solution has really converged.
+        opt = torch.optim.LBFGS([self.w, self.b], lr=1, max_iter=max_iter, history_size=20,
+                                tolerance_grad=1e-7, tolerance_change=1e-12,
+                                line_search_fn="strong_wolfe")  # fmt: skip
+
+        def closure():
+            opt.zero_grad()
+            # Divided by n * C: same minimum as sklearn's objective, nicer scale.
+            loss = F.cross_entropy(xt @ self.w + self.b, yt) + (self.w**2).sum() / (2 * n * c)
+            loss.backward()
+            return loss
+
+        opt.step(closure)
+        loss = closure()
+        grad = float(torch.cat([self.w.grad.flatten(), self.b.grad.flatten()]).abs().max())
+        steps = opt.state[opt._params[0]]["n_iter"]
+        log.info("C=%g fitted: %d L-BFGS iterations, loss %.5f, max gradient %.2e%s", c, steps,
+                 float(loss), grad, "  (hit max_iter: raise probe.max_iter)"
+                 if steps >= max_iter else "")  # fmt: skip
+        return self
+
+    def logits(self, x: np.ndarray, batch: int = 65536) -> np.ndarray:
+        import torch
+
+        out = []
+        with torch.no_grad():
+            for i in range(0, len(x), batch):
+                xt = torch.as_tensor(x[i : i + batch], dtype=torch.float32, device=self.device)
+                out.append((xt @ self.w + self.b).cpu().numpy())
+        return np.concatenate(out)
 
 
 def fit(cfg, names: list[str], out_dir: Path) -> dict:
     """Pick C on val; save val/cal logits and summary.json like a fine-tune run."""
+    import torch
+
+    device = "cuda" if torch.cuda.is_available() and cfg.device != "cpu" else "cpu"
     d = {s: np.load(out_dir / f"features_{s}.npz") for s in SPLITS}
     scaler = StandardScaler().fit(d["train"]["features"])
-    x = {s: scaler.transform(d[s]["features"]) for s in SPLITS}
+    x = {s: scaler.transform(d[s]["features"]).astype(np.float32) for s in SPLITS}
     y = {s: d[s]["labels"] for s in SPLITS}
+    probe = SoftmaxProbe(x["train"].shape[1], len(names), device)
     results, best = [], None
-    for c in cfg.probe.c_grid:
-        clf = LogisticRegression(C=float(c), max_iter=cfg.probe.max_iter)
-        clf.fit(x["train"], y["train"])
-        logits = full_logits(clf, x["val"], len(names))
+    for c in sorted(cfg.probe.c_grid):  # small C first, then warm-start towards larger C
+        probe.fit(x["train"], y["train"], float(c), cfg.probe.max_iter)
+        logits = probe.logits(x["val"])
         m = macro_recalls(y["val"], logits.argmax(1), names, logits) | {"C": float(c)}
         results.append(m)
         log.info("C=%g: %s", c, {k: round(v, 4) for k, v in m.items()})
         if best is None or m.get(cfg.select_metric, -1) > best[0].get(cfg.select_metric, -1):
-            best = (m, clf)
-    m, clf = best
+            best = (m, {s: probe.logits(x[s]) for s in ("val", "cal")})
+    m, best_logits = best
     for s in ("val", "cal"):
-        logits = full_logits(clf, x[s], len(names))
-        np.savez_compressed(out_dir / f"logits_{s}.npz", logits=logits, labels=y[s],
+        np.savez_compressed(out_dir / f"logits_{s}.npz", logits=best_logits[s], labels=y[s],
                             patch_id=d[s]["patch_id"])  # fmt: skip
     pd.DataFrame(results).to_csv(out_dir / "history.csv", index=False)
     summary = {

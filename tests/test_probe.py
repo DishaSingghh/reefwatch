@@ -38,3 +38,20 @@ def test_probe_embeds_fits_and_calibrates(data):  # noqa: F811
     assert len(pd.read_csv(out / "history.csv")) == 2
     # The calibration step reads the probe's output like a fine-tune run's.
     assert "temperature" in calibrate_run(out)
+
+
+def test_softmax_probe_matches_sklearn():
+    from sklearn.linear_model import LogisticRegression
+
+    from reefwatch.models.probe import SoftmaxProbe
+
+    rng = np.random.default_rng(0)
+    x = rng.normal(size=(300, 5)).astype(np.float32)
+    y = (x[:, 0] + 0.5 * x[:, 1] > 0).astype(int) + (x[:, 2] > 1)
+    ref = LogisticRegression(C=0.5, max_iter=2000, tol=1e-8).fit(x, y)
+    probe = SoftmaxProbe(5, 4).fit(x, y, c=0.5)  # one extra class with no training points
+    ours = probe.logits(x)
+    p_ours = np.exp(ours - ours.max(1, keepdims=True))
+    p_ours /= p_ours.sum(1, keepdims=True)
+    assert np.abs(p_ours[:, :3] - ref.predict_proba(x)).max() < 1e-3
+    assert p_ours[:, 3].max() < 1e-3  # the empty class gets (almost) no probability
