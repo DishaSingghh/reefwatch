@@ -22,8 +22,10 @@ Run:  python -m reefwatch.models.probe --config configs/probe_dinov2.yaml --set 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import logging
+import time
 from pathlib import Path
 
 import numpy as np
@@ -113,7 +115,8 @@ class SoftmaxProbe:
     5e-5, and a warm-started fit that stopped after one iteration).
     """
 
-    def __init__(self, n_features: int, n_classes: int, device: str = "cpu"):
+    def __init__(self, n_features: int, n_classes: int, device: str = "cpu",
+                 progress_seconds: float = 60.0):  # fmt: skip
         import torch
 
         self.device = torch.device(device)
@@ -121,7 +124,16 @@ class SoftmaxProbe:
         self.w = torch.zeros(n_features, n_classes, **kw)
         self.b = torch.zeros(n_classes, **kw)
         self.grad_tol = 1e-6  # max |gradient| that counts as converged
+        self.progress_seconds = progress_seconds  # a progress line at most this often
         self.converged = False
+        self.n_iter = 0
+
+    def set_weights(self, w: np.ndarray, b: np.ndarray) -> None:
+        import torch
+
+        with torch.no_grad():
+            self.w.copy_(torch.as_tensor(w, dtype=torch.float64))
+            self.b.copy_(torch.as_tensor(b, dtype=torch.float64))
 
     def fit(self, x: np.ndarray, y: np.ndarray, c: float, max_iter: int = 2000) -> SoftmaxProbe:
         """Fit (warm-starts from the current weights, so a rising C grid converges faster)."""
@@ -136,11 +148,24 @@ class SoftmaxProbe:
                                 tolerance_grad=self.grad_tol, tolerance_change=1e-15,
                                 line_search_fn="strong_wolfe")  # fmt: skip
 
+        start = last = time.monotonic()
+        evals = 0
+
         def closure():
+            nonlocal evals, last
             opt.zero_grad()
             # Divided by n * C: same minimum as sklearn's objective, nicer scale.
             loss = F.cross_entropy(xt @ self.w + self.b, yt) + (self.w**2).sum() / (2 * n * c)
             loss.backward()
+            evals += 1
+            now = time.monotonic()
+            if now - last >= self.progress_seconds:  # show that a long fit is moving
+                last = now
+                state = opt.state[opt._params[0]]
+                grad = float(max(self.w.grad.abs().max(), self.b.grad.abs().max()))
+                log.info("  C=%g: %d iterations, %d evaluations, loss %.8f, max gradient %.2e "
+                         "(target %.0e), %.0f min so far", c, state.get("n_iter", 0), evals,
+                         float(loss), grad, self.grad_tol, (now - start) / 60)  # fmt: skip
             return loss
 
         # L-BFGS can stop when one call's line search makes no progress; restart it until the
@@ -157,9 +182,10 @@ class SoftmaxProbe:
                 break
             prev = loss
         self.converged = grad <= self.grad_tol
-        log.info("C=%g fitted: %d L-BFGS iterations, loss %.8f, max gradient %.2e, %s", c, steps,
-                 loss, grad, "converged" if self.converged else
-                 "NOT converged (raise probe.max_iter)")  # fmt: skip
+        self.n_iter = steps
+        status = "converged" if self.converged else "NOT converged (raise probe.max_iter)"
+        log.info("C=%g fitted in %.1f min: %d L-BFGS iterations, loss %.8f, max gradient %.2e, %s",
+                 c, (time.monotonic() - start) / 60, steps, loss, grad, status)  # fmt: skip
         return self
 
     def logits(self, x: np.ndarray, batch: int = 65536) -> np.ndarray:
@@ -173,31 +199,74 @@ class SoftmaxProbe:
         return np.concatenate(out)
 
 
+def _fingerprint(d: dict) -> str:
+    """Hash of the saved features and labels, so a saved fit is reused only for the same data."""
+    h = hashlib.sha256()
+    for s in SPLITS:
+        h.update(np.ascontiguousarray(d[s]["features"]).tobytes())
+        h.update(np.ascontiguousarray(d[s]["labels"]).tobytes())
+    return h.hexdigest()
+
+
 def fit(cfg, names: list[str], out_dir: Path) -> dict:
-    """Pick C on val; save val/cal logits and summary.json like a fine-tune run."""
+    """Pick C on val; save val/cal logits and summary.json like a fine-tune run.
+
+    Each finished C is saved as ``fit_C<C>.npz`` (weights, val scores). A rerun after a
+    disconnect reuses the saved ones, then continues the warm-started chain from the last one,
+    so the result is the same as an uninterrupted run. A saved fit counts only if the features,
+    labels, C values before it and solver settings are all unchanged.
+    """
     import torch
 
     device = "cuda" if torch.cuda.is_available() and cfg.device != "cpu" else "cpu"
-    d = {s: np.load(out_dir / f"features_{s}.npz") for s in SPLITS}
+    d = {}
+    for s in SPLITS:
+        with np.load(out_dir / f"features_{s}.npz") as f:
+            d[s] = {k: f[k] for k in ("features", "labels", "patch_id")}
+    data_key = _fingerprint(d)
     scaler = StandardScaler().fit(d["train"]["features"])
-    x = {s: scaler.transform(d[s]["features"]) for s in SPLITS}  # float64
+    x = {s: scaler.transform(d[s]["features"]) for s in SPLITS}
     y = {s: d[s]["labels"] for s in SPLITS}
-    probe = SoftmaxProbe(x["train"].shape[1], len(names), device)
-    results, best = [], None
-    for c in sorted(cfg.probe.c_grid):  # small C first, then warm-start towards larger C
-        probe.fit(x["train"], y["train"], float(c), cfg.probe.max_iter)
-        logits = probe.logits(x["val"])
-        m = macro_recalls(y["val"], logits.argmax(1), names, logits)
-        m |= {"C": float(c), "converged": probe.converged}
+    grid = sorted(float(c) for c in cfg.probe.c_grid)  # small C first, then warm-start upwards
+    sizes = ", ".join(f"{s} {x[s].shape[0]:,} x {x[s].shape[1]}" for s in SPLITS)
+    log.info("features: %s; fitting %d values of C on %s in float64 (small C is fastest)",
+             sizes, len(grid), device)  # fmt: skip
+    probe = SoftmaxProbe(x["train"].shape[1], len(names), device,
+                         float(cfg.probe.get("progress_seconds", 60)))  # fmt: skip
+    results, weights = [], {}
+    for k, c in enumerate(grid):
+        key = hashlib.sha256(json.dumps({
+            "data": data_key, "grid_so_far": grid[: k + 1], "max_iter": int(cfg.probe.max_iter),
+            "grad_tol": probe.grad_tol, "classes": names}).encode()).hexdigest()  # fmt: skip
+        path = out_dir / f"fit_C{c:g}.npz"
+        saved = None
+        if path.exists():
+            with np.load(path) as f:
+                saved = {k: f[k] for k in f.files} if str(f["key"]) == key else None
+        if saved is not None:
+            probe.set_weights(saved["w"], saved["b"])
+            m = json.loads(str(saved["metrics"]))
+            log.info("C=%g: reusing the saved fit (%s)", c, path.name)
+        else:
+            log.info("C=%g: fitting (%d of %d)", c, k + 1, len(grid))
+            probe.fit(x["train"], y["train"], c, cfg.probe.max_iter)
+            logits = probe.logits(x["val"])
+            m = macro_recalls(y["val"], logits.argmax(1), names, logits)
+            m |= {"C": c, "converged": probe.converged, "iterations": probe.n_iter}
+            tmp = out_dir / f"fit_C{c:g}.tmp.npz"
+            np.savez(tmp, w=probe.w.detach().cpu().numpy(), b=probe.b.detach().cpu().numpy(),
+                     key=key, metrics=json.dumps(m))  # fmt: skip
+            tmp.replace(path)
+        weights[c] = (probe.w.detach().cpu().numpy().copy(), probe.b.detach().cpu().numpy().copy())
         results.append(m)
-        log.info("C=%g: %s", c, {k: round(v, 4) for k, v in m.items()})
-        if best is None or m.get(cfg.select_metric, -1) > best[0].get(cfg.select_metric, -1):
-            best = (m, {s: probe.logits(x[s]) for s in ("val", "cal")})
-    m, best_logits = best
-    if m["C"] in (min(cfg.probe.c_grid), max(cfg.probe.c_grid)):
+        log.info("C=%g: %s", c, {k_: round(v, 4) if isinstance(v, float) else v
+                                 for k_, v in m.items()})  # fmt: skip
+    m = max(results, key=lambda r: r.get(cfg.select_metric, -1))  # first one wins a tie
+    if m["C"] in (grid[0], grid[-1]):
         log.warning("best C=%g is at the edge of c_grid: extend the grid and refit", m["C"])
+    probe.set_weights(*weights[m["C"]])
     for s in ("val", "cal"):
-        np.savez_compressed(out_dir / f"logits_{s}.npz", logits=best_logits[s], labels=y[s],
+        np.savez_compressed(out_dir / f"logits_{s}.npz", logits=probe.logits(x[s]), labels=y[s],
                             patch_id=d[s]["patch_id"])  # fmt: skip
     pd.DataFrame(results).to_csv(out_dir / "history.csv", index=False)
     summary = {

@@ -56,3 +56,49 @@ def test_softmax_probe_matches_sklearn():
     assert probe.converged
     assert np.abs(p_ours[:, :3] - ref.predict_proba(x)).max() < 1e-4
     assert p_ours[:, 3].max() < 1e-3  # the empty class gets (almost) no probability
+
+
+def test_probe_fit_resumes_from_saved_c(tmp_path, monkeypatch, caplog):
+    from reefwatch.models import probe as probe_mod
+
+    rng = np.random.default_rng(1)
+    names = ["a", "b", "c"]
+    for s, n in (("train", 60), ("val", 30), ("cal", 30)):
+        x = rng.normal(size=(n, 6)).astype(np.float32)
+        y = (x[:, 0] > 0).astype(int) + (x[:, 1] > 1)
+        np.savez(tmp_path / f"features_{s}.npz", features=x, labels=y,
+                 patch_id=np.array([f"{s}{i}" for i in range(n)]))  # fmt: skip
+    cfg = OmegaConf.load("configs/probe_dinov2.yaml")
+    cfg = OmegaConf.merge(cfg, {"device": "cpu", "probe": {"c_grid": [0.01, 0.1, 1.0]}})
+    first = fit(cfg, names, tmp_path)
+    logits = np.load(tmp_path / "logits_val.npz")["logits"]
+    assert len(list(tmp_path.glob("fit_C*.npz"))) == 3
+
+    # A rerun reuses every saved C and gives the same result without fitting again.
+    def no_fit(*args, **kwargs):
+        raise AssertionError("refitted a saved C")
+
+    monkeypatch.setattr(probe_mod.SoftmaxProbe, "fit", no_fit)
+    assert fit(cfg, names, tmp_path)["best_C"] == first["best_C"]
+    assert np.allclose(np.load(tmp_path / "logits_val.npz")["logits"], logits)
+
+    # Interrupted after the first C: only the missing ones are fitted, same result.
+    monkeypatch.undo()
+    for c in ("0.1", "1"):
+        (tmp_path / f"fit_C{c}.npz").unlink()
+    calls = []
+    real_fit = probe_mod.SoftmaxProbe.fit
+
+    def counting_fit(self, x, y, c, *a):
+        calls.append(c)
+        return real_fit(self, x, y, c, *a)
+
+    monkeypatch.setattr(probe_mod.SoftmaxProbe, "fit", counting_fit)
+    assert fit(cfg, names, tmp_path)["best_C"] == first["best_C"]
+    assert calls == [0.1, 1.0]
+    assert np.allclose(np.load(tmp_path / "logits_val.npz")["logits"], logits, atol=1e-6)
+
+    # Changing the grid before a C invalidates that C and every later one.
+    calls.clear()
+    fit(OmegaConf.merge(cfg, {"probe": {"c_grid": [0.003, 0.01, 0.1, 1.0]}}), names, tmp_path)
+    assert calls == [0.003, 0.01, 0.1, 1.0]
