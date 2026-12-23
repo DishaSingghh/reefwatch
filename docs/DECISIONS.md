@@ -162,3 +162,53 @@ One dated entry per decision. Never edit an old entry; add a new one that supers
   genus macro recall on val from 0.646 to 0.685 but dropped L1 macro recall from 0.747 to 0.515:
   adjusting all 54 classes pushes algae and sand points towards rare genera. So adjusted logits are
   used only for the genus benchmark, never for cover.
+
+## 2026-12-23 — First probe result and probe tuning fixes
+
+- DINOv2 probe (tier S, official split, val): best C = 0.01 of {0.01, 0.1, 1, 10}. Genus macro
+  recall within corals 0.475 raw, 0.529 with logit adjustment (tau 1.0); L1 0.591; ECE after
+  temperature 0.015. The fine-tuned ConvNeXt-T scored 0.685 / 0.691 and L1 0.747 on the same split.
+- Two gaps in that run: the best C sat at the end of the grid, and the float32 fit stopped on float
+  precision (gradient ~5e-5; the C = 10 fit stopped after one iteration and repeated the C = 1
+  result). Fixes: the fit runs in float64 and continues until the max gradient is at most 1e-6,
+  every C reports whether it converged, the grid is now 0.0003 to 1, and a warning appears when the
+  best C is at the grid's edge. The probe numbers above are provisional until the refit.
+
+## 2026-12-23 — Image quality and registration
+
+- Quality features (`reefwatch.comparability.quality`) are computed at 1024 px on the long side:
+  clipped share, mean grey level, red/green and blue/green ratios of linear light, mean CIELab
+  a*/b* and their length, log Laplacian variance, green-blue dark channel (haze), UCIQE and UIQM.
+  The pair model sees absolute pair differences plus the worse image's sharpness and clipping.
+- UCIQE and UIQM are kept for comparison only; published versions of UIQM disagree on its
+  weights, so ours follows the commonly used form and is marked unverified in the code.
+- Registration (`reefwatch.comparability.registration`): ORB (5,000 keypoints), Lowe ratio 0.75,
+  MAGSAC++ homography (5 px). OK = 50+ inliers, inlier ratio 0.25+, scale 0.8 to 1.25 and 60%+
+  overlap; WEAK = 20+ inliers and ratio 0.10+ with a plausible homography; FAIL otherwise.
+  A FAIL does not force REVIEW (real change also breaks registration). Thresholds are starting
+  values until checked on negative-control pairs of different quadrats.
+
+## 2026-12-23 — Synthetic stress test
+
+- `reefwatch.perturb.formation` re-renders one photo under different conditions, so the reef is
+  unchanged by construction and any "likely change" answer on such a pair is a false alarm. These
+  pairs always carry `is_synthetic = True` and are reported apart from real pairs.
+- Water follows the revised underwater image formation model (Akkaynak and Treibitz, 2018): an
+  extra slab of dz metres gives `I * exp(-beta_D * dz) + B_inf * (1 - exp(-beta_B * dz))` per
+  colour channel, in linear RGB. Light-based families (water, light spectrum, exposure, strobe
+  falloff) all work in linear RGB; blur, noise and JPEG work on the stored 8-bit image.
+- Eleven families, five severity levels each (configs/perturb.yaml): clear and turbid water,
+  light spectrum, exposure, strobe falloff, defocus, motion blur, sensor noise, JPEG, viewpoint,
+  and a combined family (one water, light, one blur and JPEG at the same level). Blur sizes are
+  set at 1024 px and scale with the image.
+- The whole photo is perturbed before patches are cut, because strobe falloff and viewpoint depend
+  on where a point sits in the frame. Viewpoint moves the points with the same affine transform and
+  marks points that leave the frame (`in_frame = False`) instead of dropping them; the reflected
+  border it creates is never scored.
+- Every call records all parameters, random ones included, and seeds come from SHA-256 of the
+  image id, family and level, so any image can be re-rendered exactly on another machine.
+- Water presets are illustrative design values, not measurements. Before the stress test is
+  reported, levels 1, 3 and 5 are calibrated against the real spread of colour ratios between
+  sources.
+- Pair types: B-null (original, perturbed) for every family and level, and B-null-2 (two different
+  perturbations of one photo), 10 per photo.

@@ -53,5 +53,6 @@ def test_softmax_probe_matches_sklearn():
     ours = probe.logits(x)
     p_ours = np.exp(ours - ours.max(1, keepdims=True))
     p_ours /= p_ours.sum(1, keepdims=True)
-    assert np.abs(p_ours[:, :3] - ref.predict_proba(x)).max() < 1e-3
+    assert probe.converged
+    assert np.abs(p_ours[:, :3] - ref.predict_proba(x)).max() < 1e-4
     assert p_ours[:, 3].max() < 1e-3  # the empty class gets (almost) no probability
