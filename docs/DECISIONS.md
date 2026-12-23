@@ -162,3 +162,14 @@ One dated entry per decision. Never edit an old entry; add a new one that supers
   genus macro recall on val from 0.646 to 0.685 but dropped L1 macro recall from 0.747 to 0.515:
   adjusting all 54 classes pushes algae and sand points towards rare genera. So adjusted logits are
   used only for the genus benchmark, never for cover.
+
+## 2026-12-23 — First probe result and probe tuning fixes
+
+- DINOv2 probe (tier S, official split, val): best C = 0.01 of {0.01, 0.1, 1, 10}. Genus macro
+  recall within corals 0.475 raw, 0.529 with logit adjustment (tau 1.0); L1 0.591; ECE after
+  temperature 0.015. The fine-tuned ConvNeXt-T scored 0.685 / 0.691 and L1 0.747 on the same split.
+- Two gaps in that run: the best C sat at the end of the grid, and the float32 fit stopped on float
+  precision (gradient ~5e-5; the C = 10 fit stopped after one iteration and repeated the C = 1
+  result). Fixes: the fit runs in float64 and continues until the max gradient is at most 1e-6,
+  every C reports whether it converged, the grid is now 0.0003 to 1, and a warning appears when the
+  best C is at the grid's edge. The probe numbers above are provisional until the refit.
