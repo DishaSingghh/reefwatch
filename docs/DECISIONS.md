@@ -242,3 +242,24 @@ One dated entry per decision. Never edit an old entry; add a new one that supers
   under 100), so the change test must account for the reduced and uneven point counts.
 - 10 points per photo is too few for a photo-level cover estimate; photo pairs serve for image
   comparisons, and cover change is judged per site visit.
+
+## 2026-12-24 — Expert change labels for NOAA site pairs
+
+- `reefwatch.change.pairs` labels each pair of consecutive visits to a NOAA site from expert
+  points only, with the pre-registered rule (hard-coral cover: CHANGE if |delta| >= 10 pp and
+  p < 0.05; NO_CHANGE if |delta| <= 3 pp; AMBIGUOUS otherwise). No model output is read, and a
+  test shows the labels do not move when model columns are added or shuffled.
+- The unit is the visit (about 30 photos of 10 points), not the photo: 10 points cannot give a
+  photo-level label, and photos are re-taken from a stake, so they only roughly line up.
+- The standard error treats photos as clusters (ratio estimator, linearised variance), because
+  points in one photo are correlated. On the real pairs the median SE of delta is 5.0 pp, against
+  3.8 pp if every point were independent: the plain two-proportion test would call too many
+  changes real.
+- New guard: a visit needs at least 100 expert points and 10 photos, otherwise the pair is
+  AMBIGUOUS. The guide's rule assumes about 200 points per quadrat; many 2022-2025 visits keep far
+  fewer after robot points are removed. Set from the point counts alone, before any model output.
+- Result: 211 site pairs -> 50 CHANGE, 46 NO_CHANGE, 115 AMBIGUOUS (57 with 3 to 10 pp, 54 with
+  too few expert points, 4 large but not significant). Labelled pairs cover 80 sites. 5 of the
+  46 NO_CHANGE pairs have under 1% coral at both visits. This is below the guide's "50+ NO_CHANGE
+  and 30+ CHANGE" check for calibration plus testing, so calibration pairs must come from
+  elsewhere or be pooled; to be decided before the decision policy is fitted.
