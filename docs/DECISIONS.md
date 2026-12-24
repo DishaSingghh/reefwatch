@@ -173,6 +173,11 @@ One dated entry per decision. Never edit an old entry; add a new one that supers
   result). Fixes: the fit runs in float64 and continues until the max gradient is at most 1e-6,
   every C reports whether it converged, the grid is now 0.0003 to 1, and a warning appears when the
   best C is at the grid's edge. The probe numbers above are provisional until the refit.
+- (2026-12-24) The float64 fit was too slow on a CPU runtime (about 25 L-BFGS steps a minute; the
+  smallest C was still at gradient 6e-5 after 700 steps). L-BFGS now works in whitened
+  coordinates (W = P V, P = (X'X / n + I / (n C))^(-1/2)): same loss, same penalty on W, same
+  solution, convergence still judged on the gradient with respect to W, but 4 to 6 times fewer
+  steps on correlated test features. Each finished C is saved, so a disconnect loses at most one.
 
 ## 2026-12-23 — Image quality and registration
 

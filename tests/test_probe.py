@@ -102,3 +102,20 @@ def test_probe_fit_resumes_from_saved_c(tmp_path, monkeypatch, caplog):
     calls.clear()
     fit(OmegaConf.merge(cfg, {"probe": {"c_grid": [0.003, 0.01, 0.1, 1.0]}}), names, tmp_path)
     assert calls == [0.003, 0.01, 0.1, 1.0]
+
+
+def test_preconditioning_gives_the_same_solution_in_fewer_steps():
+    from reefwatch.models.probe import SoftmaxProbe
+
+    rng = np.random.default_rng(2)
+    # Strongly correlated features, like real embeddings.
+    q, _ = np.linalg.qr(rng.normal(size=(40, 40)))
+    x = (rng.normal(size=(2000, 40)) * np.arange(1, 41) ** -1.0) @ q.T
+    x = ((x - x.mean(0)) / x.std(0)).astype(np.float32)
+    y = (x @ rng.normal(size=(40, 4)) + rng.gumbel(size=(2000, 4))).argmax(1)
+    plain = SoftmaxProbe(40, 4, precondition=False).fit(x, y, c=1.0, max_iter=5000)
+    fast = SoftmaxProbe(40, 4, precondition=True).fit(x, y, c=1.0, max_iter=5000)
+    assert plain.converged and fast.converged
+    assert fast.n_iter < plain.n_iter
+    assert np.allclose(fast.logits(x), plain.logits(x), atol=1e-3)
+    assert np.allclose(fast.w.detach().numpy(), plain.w.detach().numpy(), atol=1e-3)

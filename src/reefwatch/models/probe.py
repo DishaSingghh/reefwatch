@@ -113,20 +113,30 @@ class SoftmaxProbe:
     Computed in float64: in float32 the loss changes fall below float precision long before the
     gradient is small, so L-BFGS stops early (seen on the real features: max gradient stuck near
     5e-5, and a warm-started fit that stopped after one iteration).
+
+    Preconditioning (``precondition=True``): DINOv2 features are strongly correlated, which makes
+    the problem badly conditioned; on the real features plain L-BFGS needed 700+ iterations to
+    bring the gradient to 6e-5 at the smallest C. So L-BFGS works on V with W = P V, where
+    P = (X'X / n + I / (n C))^(-1/2). This is only a change of variables: the loss, the penalty
+    on W and therefore the solution are exactly the same, and convergence is still judged on
+    the gradient with respect to W. It just makes the problem round, so far fewer steps are
+    needed (2 to 6 times fewer on synthetic correlated features, more for larger C).
     """
 
     def __init__(self, n_features: int, n_classes: int, device: str = "cpu",
-                 progress_seconds: float = 60.0):  # fmt: skip
+                 progress_seconds: float = 60.0, precondition: bool = True):  # fmt: skip
         import torch
 
         self.device = torch.device(device)
         kw = {"device": self.device, "dtype": torch.float64, "requires_grad": True}
         self.w = torch.zeros(n_features, n_classes, **kw)
         self.b = torch.zeros(n_classes, **kw)
-        self.grad_tol = 1e-6  # max |gradient| that counts as converged
+        self.grad_tol = 1e-6  # max |gradient| with respect to W and b that counts as converged
         self.progress_seconds = progress_seconds  # a progress line at most this often
+        self.precondition = precondition
         self.converged = False
         self.n_iter = 0
+        self._cache = None  # (x, x as float64 tensor, eigenvalues, eigenvectors of X'X / n)
 
     def set_weights(self, w: np.ndarray, b: np.ndarray) -> None:
         import torch
@@ -135,18 +145,46 @@ class SoftmaxProbe:
             self.w.copy_(torch.as_tensor(w, dtype=torch.float64))
             self.b.copy_(torch.as_tensor(b, dtype=torch.float64))
 
-    def fit(self, x: np.ndarray, y: np.ndarray, c: float, max_iter: int = 2000) -> SoftmaxProbe:
-        """Fit (warm-starts from the current weights, so a rising C grid converges faster)."""
+    def _prepare(self, x: np.ndarray):
+        """float64 copy of x on the device, and the eigen-decomposition of X'X / n (once per x)."""
+        import torch
+
+        if self._cache is None or self._cache[0] is not x:
+            xt = torch.as_tensor(x, dtype=torch.float64, device=self.device)
+            ev, u = (None, None)
+            if self.precondition:
+                ev, u = torch.linalg.eigh(xt.T @ xt / len(xt))
+                ev = ev.clamp_min(0)
+            self._cache = (x, xt, ev, u)
+        return self._cache[1:]
+
+    def fit(self, x: np.ndarray, y: np.ndarray, c: float, max_iter: int = 2000,
+            chunk: int = 25) -> SoftmaxProbe:  # fmt: skip
+        """Fit (warm-starts from the current weights, so a rising C grid converges faster).
+        L-BFGS runs in chunks of ``chunk`` iterations, keeping its memory between chunks; after
+        each chunk the true gradient (with respect to W) is checked."""
         import torch
         import torch.nn.functional as F
 
-        xt = torch.as_tensor(x, dtype=torch.float64, device=self.device)
+        xt, ev, u = self._prepare(x)
         yt = torch.as_tensor(y, dtype=torch.long, device=self.device)
         n = len(yt)
-        # Tight tolerances: stop only when the solution has really converged.
-        opt = torch.optim.LBFGS([self.w, self.b], lr=1, max_iter=max_iter, history_size=20,
-                                tolerance_grad=self.grad_tol, tolerance_change=1e-15,
+        mu = 1.0 / (n * c)
+        if self.precondition:
+            p = u @ torch.diag((ev + mu) ** -0.5) @ u.T  # P, symmetric
+            p_inv = u @ torch.diag((ev + mu) ** 0.5) @ u.T
+            xp = xt @ p
+        else:
+            p = p_inv = torch.eye(xt.shape[1], dtype=torch.float64, device=self.device)
+            xp = xt
+        v = (p_inv @ self.w.detach()).requires_grad_(True)
+        opt = torch.optim.LBFGS([v, self.b], lr=1, max_iter=chunk, history_size=20,
+                                tolerance_grad=0.0, tolerance_change=1e-15,
                                 line_search_fn="strong_wolfe")  # fmt: skip
+
+        def grad_w() -> float:
+            """Max |gradient| with respect to the real parameters W and b (dL/dW = P^-1 dL/dV)."""
+            return float(max((p_inv @ v.grad).abs().max(), self.b.grad.abs().max()))
 
         start = last = time.monotonic()
         evals = 0
@@ -155,32 +193,31 @@ class SoftmaxProbe:
             nonlocal evals, last
             opt.zero_grad()
             # Divided by n * C: same minimum as sklearn's objective, nicer scale.
-            loss = F.cross_entropy(xt @ self.w + self.b, yt) + (self.w**2).sum() / (2 * n * c)
+            loss = F.cross_entropy(xp @ v + self.b, yt) + ((p @ v) ** 2).sum() / (2 * n * c)
             loss.backward()
             evals += 1
             now = time.monotonic()
             if now - last >= self.progress_seconds:  # show that a long fit is moving
                 last = now
-                state = opt.state[opt._params[0]]
-                grad = float(max(self.w.grad.abs().max(), self.b.grad.abs().max()))
                 log.info("  C=%g: %d iterations, %d evaluations, loss %.8f, max gradient %.2e "
-                         "(target %.0e), %.0f min so far", c, state.get("n_iter", 0), evals,
-                         float(loss), grad, self.grad_tol, (now - start) / 60)  # fmt: skip
+                         "(target %.0e), %.0f min so far", c,
+                         opt.state[opt._params[0]].get("n_iter", 0), evals, float(loss.detach()),
+                         grad_w(), self.grad_tol, (now - start) / 60)  # fmt: skip
             return loss
 
-        # L-BFGS can stop when one call's line search makes no progress; restart it until the
-        # gradient is really small or the iteration budget is spent.
         steps, prev = 0, None
         while True:
             opt.step(closure)
             steps = opt.state[opt._params[0]]["n_iter"]
             loss = float(closure().detach())
-            grad = float(torch.cat([self.w.grad.flatten(), self.b.grad.flatten()]).abs().max())
+            grad = grad_w()
             if grad <= self.grad_tol or steps >= max_iter:
                 break
             if prev is not None and abs(prev - loss) <= 1e-14:  # truly stuck
                 break
             prev = loss
+        with torch.no_grad():
+            self.w.copy_(p @ v)
         self.converged = grad <= self.grad_tol
         self.n_iter = steps
         status = "converged" if self.converged else "NOT converged (raise probe.max_iter)"
@@ -232,12 +269,15 @@ def fit(cfg, names: list[str], out_dir: Path) -> dict:
     log.info("features: %s; fitting %d values of C on %s in float64 (small C is fastest)",
              sizes, len(grid), device)  # fmt: skip
     probe = SoftmaxProbe(x["train"].shape[1], len(names), device,
-                         float(cfg.probe.get("progress_seconds", 60)))  # fmt: skip
+                         float(cfg.probe.get("progress_seconds", 60)),
+                         bool(cfg.probe.get("precondition", True)))  # fmt: skip
     results, weights = [], {}
     for k, c in enumerate(grid):
-        key = hashlib.sha256(json.dumps({
-            "data": data_key, "grid_so_far": grid[: k + 1], "max_iter": int(cfg.probe.max_iter),
-            "grad_tol": probe.grad_tol, "classes": names}).encode()).hexdigest()  # fmt: skip
+        solver = "lbfgs-whitened" if probe.precondition else "lbfgs"
+        settings = {"data": data_key, "grid_so_far": grid[: k + 1], "classes": names,
+                    "max_iter": int(cfg.probe.max_iter), "grad_tol": probe.grad_tol,
+                    "solver": solver}  # fmt: skip
+        key = hashlib.sha256(json.dumps(settings).encode()).hexdigest()
         path = out_dir / f"fit_C{c:g}.npz"
         saved = None
         if path.exists():
