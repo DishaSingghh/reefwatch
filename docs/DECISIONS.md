@@ -178,6 +178,14 @@ One dated entry per decision. Never edit an old entry; add a new one that supers
   coordinates (W = P V, P = (X'X / n + I / (n C))^(-1/2)): same loss, same penalty on W, same
   solution, convergence still judged on the gradient with respect to W, but 4 to 6 times fewer
   steps on correlated test features. Each finished C is saved, so a disconnect loses at most one.
+- (2026-12-24) Refit result, replacing the provisional numbers above. All 7 values of C converged
+  (max gradient under 1e-6; 1 to 8 minutes each on a T4). Val strict genus macro recall by C:
+  0.274 / 0.323 / 0.352 / 0.369 / 0.376 / 0.364 / 0.354 for C = 0.0003 ... 1, so the peak is
+  inside the grid. Best C = 0.03 (chosen on the strict genus score, as for the fine-tune; the
+  within-coral score peaks at C = 0.01, 0.473 against 0.465). At C = 0.03: within corals 0.465
+  raw, 0.501 adjusted (tau 1.25); strict 0.376 raw, 0.492 adjusted; L1 0.595; temperature 1.184,
+  ECE on val 0.055 -> 0.016. The float32 run had been close (0.475 within at C = 0.01). The
+  fine-tuned ConvNeXt-T stays well ahead (within 0.685 / 0.691, strict 0.646, L1 0.747).
 
 ## 2026-12-23 — Image quality and registration
 
