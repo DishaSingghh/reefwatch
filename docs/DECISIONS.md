@@ -276,3 +276,6 @@ One dated entry per decision. Never edit an old entry; add a new one that supers
   scores every point, while change labels use expert points only.
 - No image accession is listed for American Samoa 2012, PRIA 2012 or PRIA 2023, so those photos
   log `no_accession` until one is found.
+- (2026-12-24) NCEI's accession download links answered 503, while the plain archive folders
+  (`data/oceans/archive/arcXXXX/<accession>/`) worked. The fetcher now finds each accession's
+  arc folder by scanning the arc pages once and caches the result.
