@@ -1,0 +1,41 @@
+# NOAA permanent-site photos for the site pairs (reefwatch.data.noaa_photos).
+paths:
+  interim: data/interim
+  points: noaa_points.parquet          # from reefwatch.data.ingest_noaa
+  labels: noaa_change_labels.parquet   # from reefwatch.change.pairs
+  images: data/raw/noaa/images         # shrunk copies, one folder per visit
+  parts: data/patches/noaa             # one Parquet of patches per photo, one folder per visit
+  log: data/interim/noaa_photo_log.csv
+
+photos:
+  which: labelled          # labelled = CHANGE and NO_CHANGE pairs; all = every site pair
+  image_long_side: 1024    # kept copy for quality, registration and the stress test
+  image_quality: 90
+
+patches:                   # identical to the training patches (configs/data.yaml)
+  crop_px: 512
+  store_px: 256
+  jpeg_quality: 90
+
+user_agent: reefwatch-personal-project (python-requests)
+
+# NCEI's download link for an accession; it should redirect to the archive folder. If it does not,
+# put the folder under archive_folders (e.g. "0317416": https://www.ncei.noaa.gov/data/oceans/
+# archive/arc0247/0317416/).
+archive_url: https://www.ncei.noaa.gov/archive/accession/download/{n}
+archive_folders: {}
+
+regions:                   # REGION_NAME in the labels -> key below
+  Main Hawaiian Islands: hawaii
+  Northwestern Hawaiian Islands: hawaii
+  American Samoa: samoa
+  Mariana Archipelago: marianas
+  Pacific Remote Island Areas: pria
+
+# Image accessions per region and survey year, from the distribution list of InPort item 71813
+# (read 2026-12-24). Years missing here had no image accession listed there.
+accessions:
+  hawaii: {2013: 159172, 2016: 164296, 2019: 240600, 2024: 317534}
+  samoa: {2015: 159170, 2018: 187561, 2023: 289892}
+  marianas: {2014: 157759, 2017: 202138, 2022: 279443, 2025: 317786}
+  pria: {2014: 159139, 2015: 159155, 2017: 202139, 2018: 187562, 2025: 317752}  # 2017 and 2025: Wake

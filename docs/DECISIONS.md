@@ -263,3 +263,16 @@ One dated entry per decision. Never edit an old entry; add a new one that supers
   46 NO_CHANGE pairs have under 1% coral at both visits. This is below the guide's "50+ NO_CHANGE
   and 30+ CHANGE" check for calibration plus testing, so calibration pairs must come from
   elsewhere or be pooled; to be decided before the decision policy is fitted.
+
+## 2026-12-24 — NOAA photos: read only what the pairs need
+
+- NOAA ships the permanent-site photos per region and year as one NCEI accession, recent years
+  as single zips of 3 to 24 GB (InPort 71813). The labelled site pairs need about 5,300 photos
+  from 18 region-year sets, far more than fits on Drive if the archives were copied.
+- `reefwatch.data.noaa_photos` reads each zip's table of contents and then only the needed
+  members, through HTTP range requests, and keeps a 1024 px copy plus the point patches (same
+  512 -> 256 px crop as training) per photo. Every photo gets a log line, failures included.
+- Patches are cut at every point, robot-labelled ones too (`expert` is carried along): the model
+  scores every point, while change labels use expert points only.
+- No image accession is listed for American Samoa 2012, PRIA 2012 or PRIA 2023, so those photos
+  log `no_accession` until one is found.
