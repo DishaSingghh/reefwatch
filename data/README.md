@@ -43,6 +43,8 @@ Nothing in this folder is committed except this README and the split ID lists in
      holds the data dictionary). Save it under `raw/noaa/` with its own name, then run
      `python -m reefwatch.data.ingest_noaa` (add `--root` for a Drive folder).
    - Photos: per region and year, linked from <https://www.fisheries.noaa.gov/inport/item/71813>
-     (several GB each) → `raw/noaa/images/`. Only needed once the label CSV shows which sites pair up.
+     (zips of 3 to 24 GB). Not downloaded whole: `python -m reefwatch.data.noaa_photos` (or
+     `notebooks/07_noaa_photos_colab.ipynb`) reads only the photos of the labelled site pairs and
+     writes 1024 px copies to `raw/noaa/images/<visit>/` and patches to `patches/noaa/<visit>/`.
 
 Record the download date and file sizes in `docs/DECISIONS.md`.
