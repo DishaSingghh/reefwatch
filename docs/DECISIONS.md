@@ -225,3 +225,20 @@ One dated entry per decision. Never edit an old entry; add a new one that supers
   sources.
 - Pair types: B-null (original, perturbed) for every family and level, and B-null-2 (two different
   perturbations of one photo), 10 per photo.
+
+## 2026-12-24 — NOAA labels downloaded and checked
+
+- File: `NCRMP_BENTHIC_COVER_FIXED_PACIFIC_2012-2025.csv` (51,628,242 bytes, NCEI accession
+  0317416 v1.1, dated 2026-08-25), downloaded 2026-12-24 with its 2026 data dictionary. The
+  columns match the ingest code; dates are all YYYY-MM-DD; every row has PERM_SITE = -1.
+- Content: 173,730 points, 17,373 photos with exactly 10 points each, 367 sites, 578 visits,
+  years 2012 to 2025. 157 sites were visited in 2 or 3 different years; 211 site pairs and 3,945
+  photo pairs (same site, replicate and photo number) come out of the ingest.
+- X_POS / Y_POS run from about 75 to 5,346, so they are pixels, not fractions.
+- About a quarter of the points (43,280 after cleaning) were annotated by ALLEVIATE, the CoralNet
+  robot, not a person (over half in 2024 and 2025). They stay in `noaa_points.parquet` with
+  `expert = False` but are left out of cover change: change labels come from expert points only.
+  This leaves a median of 194 expert points in the smaller visit of a site pair (54 of 211 pairs
+  under 100), so the change test must account for the reduced and uneven point counts.
+- 10 points per photo is too few for a photo-level cover estimate; photo pairs serve for image
+  comparisons, and cover change is judged per site visit.

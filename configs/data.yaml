@@ -3,7 +3,7 @@ paths:
   root: .
   reefnet_csv: data/raw/All_ReefNet_annotations.csv
   mlc_dir: data/raw/mlc
-  noaa_csv: data/raw/noaa/NCRMP_BENTHIC_COVER_FIXED_PACIFIC.csv   # rename your download to this
+  noaa_csv: data/raw/noaa/NCRMP_BENTHIC_COVER_FIXED_PACIFIC_2012-2025.csv   # NCEI 0317416 v1.1
   noaa_images: data/raw/noaa/images
   rsg_zip: data/raw/ReefNet_RSG-TestDataset_images.zip
   interim: data/interim
@@ -67,3 +67,7 @@ noaa:
   # check them against image size before cutting patches.
   required_columns: [SITE, SITEVISITID, OBS_YEAR, IMAGE_NAME, PHOTOID, CATEGORY_NAME, X_POS, Y_POS]
   permanent_only: true    # keep rows with PERM_SITE == -1 when that column is filled
+  # ANALYST values that are automatic annotators, not people. The dictionary names ALLEVIATE
+  # (the CoralNet robot); about a quarter of all points, over half in 2024-2025.
+  robot_analysts: [alleviate]
+  expert_only: true       # cover change (site pairs) from expert points only
