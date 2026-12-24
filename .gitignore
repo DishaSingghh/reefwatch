@@ -6,6 +6,8 @@ data/splits/*
 !data/splits/.gitkeep
 !data/splits/*.csv
 !data/splits/TEST_HASH.txt
+!data/splits/official_*.txt
+!data/splits/group_*.txt
 
 # Model weights, run outputs, tracking
 *.pt
