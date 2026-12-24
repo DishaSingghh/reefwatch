@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 L1 = load_l1_map(ROOT / "configs" / "taxonomy.yaml")
 
 
-def rows_for(site, visit, year, date, rep_col, rep, photo, labels, perm="-1"):
+def rows_for(site, visit, year, date, rep_col, rep, photo, labels, perm="-1", analyst="diver1"):
     out = []
     for i, lab in enumerate(labels):
         out.append(
@@ -27,6 +27,7 @@ def rows_for(site, visit, year, date, rep_col, rep, photo, labels, perm="-1"):
                 "X_POS": 100 + i,
                 "Y_POS": 200 + i,
                 "PERM_SITE": perm,
+                "ANALYST": analyst,
             }
         )
     return out
@@ -45,6 +46,9 @@ def csv(tmp_path):
     # Non-permanent site is dropped; empty PERM_SITE is kept.
     r += rows_for("OCC-001", 9, 2019, "2019-01-01", "REPLICATE", "A", 1, ["Coral"], perm="0")
     r += rows_for("OFU-100", 4, 2019, "2019-01-01", "REPLICATE", "2", 4, ["Coral"], perm="")
+    # Robot-annotated points are kept but flagged, and left out of cover change.
+    r += rows_for("TUT-903", 3, 2023, "2023-06-02", "REPLICATE", "A", 5, ["Coral"] * 4,
+                  analyst="Alleviate")  # fmt: skip
     df = pd.DataFrame(r).astype(str)
     df.loc[0, "X_POS"] = "n/a"  # bad position -> dropped
     path = tmp_path / "noaa.csv"
@@ -54,12 +58,14 @@ def csv(tmp_path):
 
 def test_report_counts(csv):
     points, rep = ingest(csv, L1)
-    assert rep.rows_in == 11
+    assert rep.rows_in == 15
     assert rep.rows_not_permanent == 1
     assert rep.rows_bad_position == 1
     assert rep.rows_excluded_label == 1
     assert rep.unmapped_labels == {"mystery thing": 1}
-    assert rep.rows_out == len(points) == 8
+    assert rep.rows_robot == 4
+    assert rep.rows_out == len(points) == 12
+    assert (~points["expert"]).sum() == 4
     assert "OCC-001" not in set(points.SITE)
     assert points.loc[points.raw_label == "Mystery thing", "l1"].isna().all()
 
@@ -76,7 +82,7 @@ def test_dates_and_photo_keys(csv):
 
 def test_site_pairs_cover_change(csv):
     points, _ = ingest(csv, L1)
-    sp = site_pairs(points).set_index("year_t0")
+    sp = site_pairs(points[points["expert"]]).set_index("year_t0")
     assert list(sp.index) == [2015, 2019]
     # 2015: 1 coral of 2 valid points (one row dropped for bad x); 2019: 1 coral of 2.
     assert sp.loc[2015, "delta_hard_coral"] == pytest.approx(0.0)
@@ -87,7 +93,7 @@ def test_site_pairs_cover_change(csv):
 def test_photo_pairs(csv):
     points, _ = ingest(csv, L1)
     pp = photo_pairs(points)
-    assert len(pp) == 2
+    assert len(pp) == 2  # photo 5 (robot only) appears in one year, so it has no pair
     assert set(pp.quadrat_id) == {"TUT-903/A/1"}
     assert set(zip(pp.year_t0, pp.year_t1, strict=True)) == {(2015, 2019), (2019, 2023)}
 
@@ -114,4 +120,11 @@ def test_cli(csv, tmp_path, capsys):
     )
     out = capsys.readouterr().out
     assert "site pairs 2" in out and "photo pairs 2" in out
+    assert "robot-annotated points (kept, but not used for cover change): 4" in out
+    sp = pd.read_parquet(tmp_path / "interim" / "noaa_site_pairs.parquet").set_index("year_t0")
+    assert sp.loc[2019, "delta_hard_coral"] == pytest.approx(-0.5)  # robot corals not counted
+    # --root overrides paths.root
+    main(["--config", str(tmp_path / "data.yaml"), "--root", str(tmp_path / "other"),
+          "--taxonomy", str(ROOT / "configs/taxonomy.yaml")])  # fmt: skip
+    assert (tmp_path / "other" / "interim" / "noaa_site_pairs.parquet").exists()
     assert (tmp_path / "interim" / "noaa_site_pairs.parquet").exists()

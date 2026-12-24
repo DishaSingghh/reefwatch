@@ -40,6 +40,7 @@ class NoaaReport:
     rows_not_permanent: int = 0
     rows_bad_position: int = 0
     rows_excluded_label: int = 0
+    rows_robot: int = 0
     unmapped_labels: dict[str, int] = field(default_factory=dict)
     rows_out: int = 0
 
@@ -67,8 +68,13 @@ def ingest(
     l1_map: dict[str, str | None],
     required: list[str] | None = None,
     permanent_only: bool = True,
+    robot_analysts: list[str] | None = None,
 ) -> tuple[pd.DataFrame, NoaaReport]:
+    """Read the NOAA CSV. Every kept point gets ``expert``: False when ANALYST is an automatic
+    annotator (the data dictionary names ALLEVIATE, the CoralNet robot), True otherwise. Robot
+    points are kept in the table but must not be used for change labels."""
     required = required or DEFAULT_REQUIRED
+    robots = {r.lower() for r in (robot_analysts or ["alleviate"])}
     df = pd.read_csv(csv_path, dtype=str)
     missing = [c for c in required if c not in df.columns]
     if missing:
@@ -116,6 +122,11 @@ def ingest(
         df["survey_date"] = iso.fillna(old).dt.date.astype("string")
     else:
         df["survey_date"] = pd.NA
+    if "ANALYST" in df:
+        df["expert"] = ~df["ANALYST"].astype("string").str.strip().str.lower().isin(robots)
+    else:
+        df["expert"] = True
+    rep.rows_robot = int((~df["expert"]).sum())
     out = df.rename(columns={"IMAGE_NAME": "Image_name", "X_POS": "x_pos", "Y_POS": "y_pos"})
     out["CoralNet_source"] = "NOAA_NCRMP"
     out["raw_label"] = out["CATEGORY_NAME"]
@@ -133,6 +144,7 @@ def ingest(
         "y_pos",
         "raw_label",
         "l1",
+        "expert",
     ]
     keep += [c for c in ("SUBCATEGORY_NAME", "GENERA_NAME", "ISLAND", "REGION_NAME") if c in out]
     out = out[keep].reset_index(drop=True)
@@ -186,9 +198,10 @@ def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--config", default="configs/data.yaml")
     parser.add_argument("--taxonomy", default="configs/taxonomy.yaml")
+    parser.add_argument("--root", default=None, help="data root, e.g. a Google Drive folder")
     args = parser.parse_args(argv)
     cfg = OmegaConf.load(args.config)
-    root = Path(cfg.paths.root)
+    root = Path(args.root or cfg.paths.root)
     interim = root / cfg.paths.interim
     interim.mkdir(parents=True, exist_ok=True)
 
@@ -197,16 +210,19 @@ def main(argv: list[str] | None = None) -> None:
         load_l1_map(Path(args.taxonomy)),
         list(cfg.noaa.required_columns),
         cfg.noaa.permanent_only,
+        list(cfg.noaa.get("robot_analysts", ["alleviate"])),
     )
     print(f"rows in {rep.rows_in:,} | kept {rep.rows_out:,}")
     print(
         f"dropped: not permanent {rep.rows_not_permanent:,} | bad x/y {rep.rows_bad_position:,} "
         f"| gear/unclassified {rep.rows_excluded_label:,}"
     )
+    print(f"robot-annotated points (kept, but not used for cover change): {rep.rows_robot:,}")
     if rep.unmapped_labels:
         print("labels with no L1 mapping (kept, l1 empty):", rep.unmapped_labels)
     points.to_parquet(interim / "noaa_points.parquet", index=False)
-    sp = site_pairs(points)
+    # Cover change comes from expert points only; photo pairs only need the photos to exist.
+    sp = site_pairs(points[points["expert"]] if cfg.noaa.get("expert_only", True) else points)
     pp = photo_pairs(points)
     sp.to_parquet(interim / "noaa_site_pairs.parquet", index=False)
     pp.to_parquet(interim / "noaa_photo_pairs.parquet", index=False)
@@ -215,6 +231,12 @@ def main(argv: list[str] | None = None) -> None:
         f"sites {points['SITE'].nunique():,} | years {years} | site pairs {len(sp):,} "
         f"| photo pairs {len(pp):,}"
     )
+    if len(sp):
+        n = sp[["n_points_t0", "n_points_t1"]].min(axis=1)
+        print(
+            f"expert points in the smaller visit of each site pair: min {int(n.min())}, "
+            f"median {int(n.median())}, under 100 in {int((n < 100).sum())} pairs"
+        )
 
 
 if __name__ == "__main__":

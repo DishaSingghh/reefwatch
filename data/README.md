@@ -37,9 +37,11 @@ Nothing in this folder is committed except this README and the split ID lists in
    `python -m reefwatch.data.ingest_mlc` (or `notebooks/02_mlc_gate.ipynb`).
 
 4. **NOAA NCRMP permanent sites** (main before/after test set):
-   - Labels: the CSV from <https://accession.nodc.noaa.gov/0317416> (listed on
-     <https://www.fisheries.noaa.gov/inport/item/78600>). Save it as
-     `raw/noaa/NCRMP_BENTHIC_COVER_FIXED_PACIFIC.csv`, then run `python -m reefwatch.data.ingest_noaa`.
+   - Labels: `NCRMP_BENTHIC_COVER_FIXED_PACIFIC_2012-2025.csv` (49 MB) from NCEI accession 0317416
+     (listed on <https://www.fisheries.noaa.gov/inport/item/78600>; files under
+     <https://www.ncei.noaa.gov/data/oceans/archive/arc0247/0317416/1.1/data/0-data/>, which also
+     holds the data dictionary). Save it under `raw/noaa/` with its own name, then run
+     `python -m reefwatch.data.ingest_noaa` (add `--root` for a Drive folder).
    - Photos: per region and year, linked from <https://www.fisheries.noaa.gov/inport/item/71813>
      (several GB each) → `raw/noaa/images/`. Only needed once the label CSV shows which sites pair up.
 
