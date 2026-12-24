@@ -1,0 +1,17 @@
+# Ground-truth change labels from expert points (reefwatch.change.pairs). Guide Part 1, 1.5.
+# The cut-offs were fixed before any model output on real pairs was seen.
+points_file: noaa_points.parquet        # in data/interim, from reefwatch.data.ingest_noaa
+labels_file: noaa_change_labels.parquet # written next to it
+
+labels:
+  group: hard_coral        # L1 group whose cover defines change
+  change_min_pp: 10        # CHANGE: |delta| >= 10 pp and p < alpha
+  no_change_max_pp: 3      # NO_CHANGE: |delta| <= 3 pp
+  alpha: 0.05
+  # A visit needs this many expert points and photos, otherwise the pair is AMBIGUOUS. The guide's
+  # rule assumes about 200 points per quadrat; NOAA visits lose many points to robot labels.
+  min_expert_points: 100
+  min_photos: 10
+  site_col: SITE
+  visit_col: SITEVISITID
+  photo_col: Image_name
