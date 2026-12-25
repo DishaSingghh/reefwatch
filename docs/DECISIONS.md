@@ -279,3 +279,47 @@ One dated entry per decision. Never edit an old entry; add a new one that supers
 - (2026-12-24) NCEI's accession download links answered 503, while the plain archive folders
   (`data/oceans/archive/arcXXXX/<accession>/`) worked. The fetcher now finds each accession's
   arc folder by scanning the arc pages once and caches the result.
+
+## 2026-12-25 — Evaluation rules, fixed before any test or NOAA-pair result
+
+Written down before the test split was scored and before any model output on NOAA pairs was
+seen. Settings live in `configs/results.yaml`.
+
+- NOAA photo fetch (list run): all 13 accessions found; 4,837 of the 5,295 photos the labelled
+  pairs need are in the archives (Hawaii 2016 has 370 of 490, Marianas 2017 395 of 399; American
+  Samoa 2012 and PRIA 2012 and 2023 have no accession).
+- **Classifier test score** (`reefwatch.evaluation.test_eval`): official protocol, the frozen
+  test images (hash checked against `data/splits/TEST_HASH.txt`), scored once. The claim is about
+  ConvNeXt-T; the DINOv2 probe is the comparison. Headline metrics: macro recall over coral genera
+  (within corals and strict) and over functional groups, with the logit adjustment chosen on val;
+  raw values reported next to them; NLL and ECE before and after calibration. 95% intervals from
+  1,000 bootstrap resamples of test images (seed 0); the model difference is paired.
+- **Overlap check** (`reefwatch.evaluation.overlap`): ReefNet contains NOAA's CREP-REA CoralNet
+  collections. Every NOAA photo is compared with every fetched ReefNet image by file stem and by
+  pHash (at most 8 bits, the duplicate threshold checked by eye). Photos matching a train, val or
+  cal image are left out of all NOAA results; matches with test images are only reported.
+- **NOAA cover** (`reefwatch.change.cover`): scored on exactly the expert points the labels come
+  from (robot points skipped). Main estimate: mean calibrated hard-coral probability per visit;
+  counted cover reported next to it. Agreement with expert cover: MAE, bias, RMSE, Pearson r,
+  Lin's concordance, 95% intervals from 1,000 bootstrap resamples of sites.
+- A pair gets a decision only if both visits keep at least 10 scored photos and 100 scored expert
+  points (the label rule's guard); the rest are reported as not scored.
+- Per-point uncertainty, stored with the NOAA predictions for the pair model: `entropy` of the
+  calibrated functional-group probabilities (nats), and `ood_knn`, the mean cosine distance from
+  the patch's embedding (the features the classifier's last layer reads) to its 10 nearest
+  neighbours among a fixed sample of about 30,000 training patches (whole training images,
+  seed 0).
+- **No-learning baselines** (`reefwatch.decision.baselines`), all deciding every pair:
+  plain subtraction of counted cover (CHANGE if |delta| >= 10 pp), the same on averaged cover,
+  and the expert label rule on the model's points (|delta| >= 10 pp and p < 0.05 with the
+  cluster-robust SE). Scored on CHANGE pairs as caught (right direction), wrong direction, missed
+  or sent to review; on NO_CHANGE pairs as false alarm, correct or sent to review. Wilson 95%
+  intervals; exact McNemar test for false alarms of counted subtraction against the label rule.
+- **Final classifier**: the tier S ConvNeXt-T (`results/convnext_s_official_seed0`) with its
+  calibration, as trained; tier M is not fetched for this version. The test split is scored once
+  with it. A later, improved model may be scored on the same test split only if every choice for
+  it is made on train / val / cal, and both versions' results are then reported side by side.
+- **Too few stable pairs for separate calibration and test sets** (46 NO_CHANGE): the ReefWatch
+  pair model and its conformal thresholds will be fitted with nested leave-one-site-out
+  cross-fitting, so each site is scored by a model and thresholds fitted on the other sites only.
+  No label rule is loosened to make more pairs.
