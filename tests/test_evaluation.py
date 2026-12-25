@@ -394,7 +394,15 @@ def test_noaa_results_end_to_end(tmp_path):
                            "delta_pp": [-20.0, 1.0, 20.0],
                            "label": ["CHANGE", "NO_CHANGE", "CHANGE"]})  # fmt: skip
     ncfg = OmegaConf.merge(RCFG.noaa, {"bootstrap": 50})
-    res, covers, pairs = evaluate_run(pred, labels, points, {"6_0.jpg"}, ncfg, RCFG.decision)
+    names = pred["Image_name"].drop_duplicates()
+    orientation = pd.Series(np.where(names.str.startswith("1_"), 6, 1), index=names.to_numpy())
+    res, covers, pairs = evaluate_run(pred, labels, points, {"6_0.jpg"}, ncfg, RCFG.decision,
+                                      orientation)  # fmt: skip
+    by_tag = res["points_by_exif_orientation"]
+    assert (
+        by_tag["tag_3_6_8"]["n_points"] + by_tag["tag_1"]["n_points"] == res["points"]["n_points"]
+    )
+    assert "EXIF tag_3_6_8" in "\n".join(summary_lines("run", res))
     assert res["pairs"] == {"labelled": 3, "scored": 3}
     assert covers.set_index("SITEVISITID").loc[6, "n_photos"] == 11  # seen photo left out
     assert res["cover"]["prob"]["mae_pp"]["value"] > 0

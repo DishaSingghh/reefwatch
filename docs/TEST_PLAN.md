@@ -109,6 +109,16 @@ points; photos flagged by the overlap check. Every exclusion is counted in the o
    images are kept); the "cannot align and conditions differ" gate is left to the pair model,
    which sees those features.
 5. The synthetic part of H1 is tested in the stress test and reported on its own.
+6. 2026-12-25, after the lock and before any NOAA-pair result: two wording fixes, no change of
+   method. *Pair features (13)* was a miscount: the list names 14 and all 14 are used. The
+   one-sided p-values that go into the Holm correction are: H1, the exact McNemar test on the
+   stable pairs P accepts (pairs where only one of B0 and P raises a false alarm); H2, the share
+   of site resamples where P's recall minus B0's is at or below -10 pp; H3, the share of site
+   resamples where P's error is not below A4's; H4, the share of image resamples where the
+   difference is not above 0.
+7. 2026-12-25, before any NOAA-pair result: the boosted comparison model uses no randomness
+   with the fixed settings (no early stopping, all features), so its 5 seeds give identical
+   models. It is fitted once; the result equals the 5-seed average (checked by a test).
 
 ## What this project does not do
 
