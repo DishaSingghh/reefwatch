@@ -85,11 +85,12 @@ def change_agreement(pairs: pd.DataFrame, path: Path, threshold: float = 10.0) -
     return path
 
 
-def change_calls(res: dict, path: Path) -> Path:
+def change_calls(res: dict, path: Path, names: dict | None = None) -> Path:
     import matplotlib.pyplot as plt
     from matplotlib.patches import Patch
 
-    methods = [m for m in METHOD_NAMES if m in res["calls"]]
+    names = names or METHOD_NAMES
+    methods = [m for m in names if m in res["calls"]]
     panels = (
         ("Stable pairs", "wrong = false alarm", "n_stable_pairs",
          ("stable_correct", "stable_review", ("false_alarms",))),
@@ -118,7 +119,7 @@ def change_calls(res: dict, path: Path) -> Path:
             ax.text(103, row, f"{counts[2]} wrong", va="center", fontsize=8, color=TEXT,
                     clip_on=False)  # fmt: skip
         ax.set_xlim(0, 100)
-        ax.set_yticks(range(len(methods)), [METHOD_NAMES[m] for m in methods], color=TEXT)
+        ax.set_yticks(range(len(methods)), [names[m] for m in methods], color=TEXT)
         ax.invert_yaxis()
         ax.set_xlabel("Share of pairs (%)", color=TEXT_2, fontsize=9)
         n = res["calls"][methods[0]][n_key]
@@ -145,3 +146,64 @@ def noaa_figures(covers: pd.DataFrame, pairs: pd.DataFrame, res: dict, out: Path
         change_agreement(pairs, out / "change_agreement.png"),
         change_calls(res, out / "change_calls.png"),
     ]
+
+
+PAIR_NAMES = {"B0": "B0 plain subtraction", "B2": "B2 significance test",
+              "A4": "A4 pair model, no REVIEW", "P": "P ReefWatch"}  # fmt: skip
+
+
+def _calls_from_counts(c: dict) -> dict:
+    """Counts of reefwatch.evaluation.pair_eval in the layout change_calls draws."""
+    return {"n_stable_pairs": c["is_stable"], "stable_correct": c["stable_correct"],
+            "false_alarms": c["false_alarm"],
+            "stable_review": c["is_stable"] - c["stable_correct"] - c["false_alarm"],
+            "n_change_pairs": c["is_change"], "caught": c["caught"], "missed": c["missed"],
+            "wrong_direction": c["wrong_way"], "change_review": c["is_change"] - c["caught"]
+            - c["missed"] - c["wrong_way"]}  # fmt: skip
+
+
+def risk_coverage_plot(res: dict, path: Path) -> Path:
+    import matplotlib.pyplot as plt
+
+    curve = pd.DataFrame(res["risk_coverage"]).sort_values(["coverage", "alpha0"])
+    fig, ax = plt.subplots(figsize=(5.6, 4.4), dpi=200)
+    _style(ax)
+    ax.plot(100 * curve["coverage"], 100 * curve["error_accepted"], color=BLUE, linewidth=2,
+            marker="o", markersize=4, label="P ReefWatch, alpha0 from 0.01 to 0.30")  # fmt: skip
+    at = curve.iloc[(curve["alpha0"] - 0.05).abs().argmin()]
+    ax.scatter([100 * at["coverage"]], [100 * at["error_accepted"]], s=70, color=BLUE,
+               edgecolor=TEXT, linewidth=1, zorder=3)  # fmt: skip
+    ax.annotate("P at alpha0 = 0.05", (100 * at["coverage"], 100 * at["error_accepted"]),
+                xytext=(8, -14), textcoords="offset points", fontsize=8, color=TEXT)  # fmt: skip
+    tops = [curve["error_accepted"].max()]
+    for m, marker, offset in (("B0", "s", (-16, -12)), ("B2", "D", (6, 6))):
+        r = res["methods"][m]
+        xy = (100 * r["coverage"]["value"], 100 * r["error_accepted"]["value"])
+        tops.append(r["error_accepted"]["value"])
+        ax.scatter([xy[0]], [xy[1]], s=50, marker=marker, color=ORANGE, edgecolor=SURFACE,
+                   linewidth=1, zorder=3, label=PAIR_NAMES[m])  # fmt: skip
+        ax.annotate(m, xy, xytext=offset, textcoords="offset points", fontsize=8, color=TEXT)
+    ax.set_xlabel("Pairs answered (%), the rest sent to review", color=TEXT, fontsize=10)
+    ax.set_ylabel("Wrong answers among answered pairs (%)", color=TEXT, fontsize=10)
+    ax.set_xlim(0, 105)
+    top = np.nanmax(tops) if np.isfinite(np.nanmax(tops)) else 0.5
+    ax.set_ylim(0, max(5.0, 100 * top * 1.25))
+    ax.set_title("Error among answered pairs against the share answered", color=TEXT,
+                 fontsize=10, loc="left", pad=10)  # fmt: skip
+    leg = ax.legend(frameon=False, fontsize=8, loc="best")
+    for t in leg.get_texts():
+        t.set_color(TEXT)
+    fig.tight_layout()
+    fig.savefig(path, facecolor=SURFACE)
+    plt.close(fig)
+    return path
+
+
+def pair_figures(res: dict, out: Path) -> list[Path]:
+    import matplotlib
+
+    matplotlib.use("Agg")
+    out.mkdir(parents=True, exist_ok=True)
+    calls = {"calls": {m: _calls_from_counts(res["methods"][m]["counts"]) for m in PAIR_NAMES}}
+    return [risk_coverage_plot(res, out / "risk_coverage.png"),
+            change_calls(calls, out / "pair_calls.png", PAIR_NAMES)]  # fmt: skip

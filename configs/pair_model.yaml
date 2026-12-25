@@ -1,0 +1,27 @@
+# Pair model, conformal decision and the final NOAA pair evaluation (reefwatch.change.pair_model,
+# reefwatch.evaluation.pair_eval). Every value is fixed in docs/TEST_PLAN.md.
+gates:
+  group: hard_coral
+  clip_max: 0.25          # photo unusable if more than this share of pixels is clipped
+  lapvar_quantile: 0.02   # photo unusable if blurrier than 98% of all NOAA photos
+  min_photos: 10          # usable photos per visit, else REVIEW
+  min_points: 100         # usable expert points per visit, else REVIEW
+
+model:
+  kind: logistic          # the system P
+  comparison: boosting    # same scheme with gradient boosting, reported next to it
+  boosting_seeds: [0, 1, 2, 3, 4]
+
+conformal:
+  alpha0: 0.05            # false change
+  alpha1: 0.20            # missed change
+
+naive_threshold_pp: 10    # B0 / B1
+change_min_pp: 10         # B2
+alpha: 0.05               # B2
+noninferiority_pp: 10     # H2 margin
+bootstrap: 2000           # site resamples
+seed: 0
+risk_coverage_alpha0: [0.01, 0.30, 0.01]   # start, stop, step (figure only)
+out: results/pair_eval
+n_jobs: -1                # held-out sites in parallel (same results, only faster)

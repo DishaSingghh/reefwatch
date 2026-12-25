@@ -94,8 +94,21 @@ def agreement(covers: pd.DataFrame, est: str, site: pd.Series, n_boot: int = 100
     return out
 
 
+def by_orientation(pts: pd.DataFrame, orientation: pd.Series, group: str) -> dict:
+    """Point scores split by the photo's EXIF orientation tag. Points are cut on the stored
+    pixel grid; if that were wrong for rotated photos, their scores would fall towards chance."""
+    tag = pts["Image_name"].map(orientation).fillna(1).astype(int)
+    out = {}
+    for name, m in (("tag_1", tag == 1), ("tag_3_6_8", tag.isin([3, 6, 8]))):
+        if m.sum():
+            s = point_scores(pts[m], group)
+            out[name] = {k: s[k] for k in ("n_points", "macro_recall_l1", f"{group}_recall")}
+    return out
+
+
 def evaluate_run(pred: pd.DataFrame, labels: pd.DataFrame, points: pd.DataFrame, seen: set[str],
-                 ncfg, dcfg) -> tuple[dict, pd.DataFrame, pd.DataFrame]:  # fmt: skip
+                 ncfg, dcfg, orientation: pd.Series | None = None,
+                 ) -> tuple[dict, pd.DataFrame, pd.DataFrame]:  # fmt: skip
     """Results dict, per-visit covers and per-pair calls for one run's predictions."""
     group = ncfg.group
     pts = scored_points(pred, seen)
@@ -103,6 +116,8 @@ def evaluate_run(pred: pd.DataFrame, labels: pd.DataFrame, points: pd.DataFrame,
     site = points.groupby("SITEVISITID")["SITE"].first()
     covers["site"] = covers["SITEVISITID"].map(site)
     res = {"points": point_scores(pts, group), "cover": {}}
+    if orientation is not None:
+        res["points_by_exif_orientation"] = by_orientation(pts, orientation, group)
     for est in ("prob", "count"):
         res["cover"][est] = agreement(covers, est, covers["site"], int(ncfg.bootstrap),
                                       int(ncfg.seed))  # fmt: skip
@@ -135,6 +150,9 @@ def summary_lines(name: str, res: dict) -> list[str]:
              f"r {c['pearson_r']['value']:.3f}, concordance {c['concordance']['value']:.3f}",
              f"pairs: {res['pairs']['scored']} of {res['pairs']['labelled']} labelled pairs "
              "scored"]  # fmt: skip
+    lines[2:2] = [f"  photos with EXIF {tag}: {s['n_points']:,} points, macro recall "
+                  f"{s['macro_recall_l1']:.3f}, hard coral recall {s['hard_coral_recall']:.3f}"
+                  for tag, s in res.get("points_by_exif_orientation", {}).items()]  # fmt: skip
     for m, s in res["calls"].items():
         lines.append(
             f"  {m:15s} change pairs: caught {s['caught']}/{s['n_change_pairs']}, review "
@@ -155,12 +173,14 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--config", default="configs/data.yaml")
     parser.add_argument("--change-config", default="configs/change.yaml")
     parser.add_argument("--results-config", default="configs/results.yaml")
+    parser.add_argument("--photos-config", default="configs/noaa_photos.yaml")
     parser.add_argument("--root", default=None, help="data root, e.g. a Google Drive folder")
     args = parser.parse_args(argv)
 
     cfg = OmegaConf.load(args.config)
     ccfg = OmegaConf.load(args.change_config)
     rcfg = OmegaConf.load(args.results_config)
+    pcfg = OmegaConf.load(args.photos_config)
     root = Path(args.root or cfg.paths.root)
     interim = root / cfg.paths.interim
     labels = pd.read_parquet(interim / ccfg.labels_file)
@@ -170,6 +190,13 @@ def main(argv: list[str] | None = None) -> None:
     seen = set(ov.loc[ov["seen"].astype(bool), "Image_name"])
     out = root / rcfg.noaa.out
     out.mkdir(parents=True, exist_ok=True)
+    photo_log = root / pcfg.paths.log
+    orientation = None
+    if photo_log.exists():
+        plog = pd.read_csv(photo_log)
+        if "exif_orientation" in plog:
+            ok = plog[plog["status"] == "ok"].drop_duplicates("Image_name", keep="last")
+            orientation = ok.set_index("Image_name")["exif_orientation"]
 
     results = {"overlap_seen_photos": len(seen)}
     runs = [Path(r).name for r in (rcfg.runs.main, rcfg.runs.baseline)]
@@ -180,7 +207,7 @@ def main(argv: list[str] | None = None) -> None:
             log.warning("%s: no predictions at %s, skipped", name, path)
             continue
         res, covers, pairs = evaluate_run(pd.read_parquet(path), labels, points, seen,
-                                          rcfg.noaa, rcfg.decision)  # fmt: skip
+                                          rcfg.noaa, rcfg.decision, orientation)  # fmt: skip
         (out / name).mkdir(exist_ok=True)
         covers.to_csv(out / name / "visit_covers.csv", index=False)
         pairs.to_csv(out / name / "pairs.csv", index=False)
