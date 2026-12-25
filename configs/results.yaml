@@ -6,7 +6,7 @@ runs:                      # relative to the data root
 
 test:                      # reefwatch.evaluation.test_eval (run once)
   protocol: official
-  bootstrap: 1000          # resamples of test images for the 95% intervals
+  bootstrap: 2000          # resamples of test images for the 95% intervals
   seed: 0
   out: results/test_eval
 
@@ -17,7 +17,7 @@ noaa:                      # reefwatch.evaluation.noaa_predict and noaa_results
   min_photos: 10           # scored photos per visit, else the pair gets no decision
   min_points: 100          # scored expert points per visit (same as the label rule)
   overlap_max_dist: 8      # pHash bits for "same photo" (the ReefNet duplicate threshold)
-  bootstrap: 1000          # resamples of sites for the cover-agreement intervals
+  bootstrap: 2000          # resamples of sites for the cover-agreement intervals
   seed: 0
   ood_bank_patches: 30000  # training patches (whole images, seed 0) that ood_knn is measured to
   ood_k: 10                # ood_knn = mean cosine distance to the 10 nearest of them

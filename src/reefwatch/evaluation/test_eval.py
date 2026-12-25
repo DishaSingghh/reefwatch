@@ -14,7 +14,7 @@ this runs; nothing here is tuned.
    - macro recall over functional groups (L1, "other" left out);
    - NLL and ECE of the probabilities before and after calibration.
 4. **Uncertainty.** Points of one image are not independent, so 95% intervals come from a
-   bootstrap over test images (1,000 resamples). The two runs are resampled together, so the
+   bootstrap over test images (2,000 resamples). The two runs are resampled together, so the
    interval of their difference is paired.
 5. Writes ``test_results.json`` and ``per_class_recall.csv``. If ``test_results.json`` exists,
    it is printed and nothing is recomputed, unless ``--force`` (logged as a warning).
