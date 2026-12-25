@@ -304,6 +304,11 @@ seen. Settings live in `configs/results.yaml`.
   Lin's concordance, 95% intervals from 1,000 bootstrap resamples of sites.
 - A pair gets a decision only if both visits keep at least 10 scored photos and 100 scored expert
   points (the label rule's guard); the rest are reported as not scored.
+- Per-point uncertainty, stored with the NOAA predictions for the pair model: `entropy` of the
+  calibrated functional-group probabilities (nats), and `ood_knn`, the mean cosine distance from
+  the patch's embedding (the features the classifier's last layer reads) to its 10 nearest
+  neighbours among a fixed sample of about 30,000 training patches (whole training images,
+  seed 0).
 - **No-learning baselines** (`reefwatch.decision.baselines`), all deciding every pair:
   plain subtraction of counted cover (CHANGE if |delta| >= 10 pp), the same on averaged cover,
   and the expert label rule on the model's points (|delta| >= 10 pp and p < 0.05 with the

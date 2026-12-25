@@ -27,10 +27,13 @@ pytest.importorskip("timm")
 from reefwatch.data.splits import hash_ids  # noqa: E402
 from reefwatch.evaluation.noaa_predict import (  # noqa: E402
     attach_labels,
+    group_entropy,
     label_points,
+    ood_bank,
     predict_points,
+    sample_training_patches,
 )
-from reefwatch.evaluation.predict import Calibrator  # noqa: E402
+from reefwatch.evaluation.predict import Calibrator, knn_distance  # noqa: E402
 from reefwatch.evaluation.test_eval import (  # noqa: E402
     check_frozen,
     evaluate,
@@ -144,6 +147,8 @@ def test_finetune_predictor_reproduces_val_logits(data):  # noqa: F811
     # The same patches as JPEG bytes (how NOAA patches arrive) give the same logits.
     zb = pred.logits([(root / "jpg" / p).read_bytes() for p in val["path"]], 4, 0)
     assert np.allclose(z, zb)
+    ze, emb = pred.logits_and_embeddings([str(root / "jpg" / p) for p in val["path"]], 4, 0)
+    assert np.allclose(ze, z, atol=1e-5) and emb.shape == (len(val), 320)  # convnext_atto width
     assert Calibrator.from_run(root / "run").names == NAMES
 
 
@@ -231,7 +236,12 @@ def test_attach_labels_checks_positions():
 
 
 class FakePredictor:
-    """Logits from the patch colour: clearly red -> Porites, otherwise sand."""
+    """Logits from the patch colour: clearly red -> Porites, otherwise sand. Embedding = colour."""
+
+    def logits_and_embeddings(self, items, batch_size=256, workers=2):
+        emb = np.array([np.asarray(Image.open(io.BytesIO(b))).reshape(-1, 3).mean(0)
+                        for b in items])  # fmt: skip
+        return self.logits(items), emb
 
     def logits(self, items, batch_size=256, workers=2):
         out = np.zeros((len(items), len(NAMES)))
@@ -255,7 +265,40 @@ def test_predict_points_skips_patches_outside_the_photo():
     out = predict_points(patches, FakePredictor(), calibrator(), workers=0)
     assert out["pred_group"].tolist() == ["hard_coral", "sand_rubble", ""]
     assert out["p_hard_coral"][0] > 0.9 and np.isnan(out["p_hard_coral"][2])
-    assert "jpeg" not in out
+    assert "jpeg" not in out and "ood_knn" not in out
+    assert out["entropy"][0] < 0.1 and np.isnan(out["entropy"][2])
+    # With a reference bank of "red" embeddings, the red patch is close and the sand one far.
+    bank = np.array([[220.0, 30.0, 30.0], [210.0, 40.0, 35.0]])
+    out = predict_points(patches, FakePredictor(), calibrator(), workers=0, bank=bank, k=2)
+    assert out["ood_knn"][0] < 0.01 < out["ood_knn"][1] and np.isnan(out["ood_knn"][2])
+
+
+def test_knn_distance_and_entropy():
+    bank = np.eye(3)
+    d = knn_distance(np.array([[2.0, 0, 0], [0, 0, 1.0], [1.0, 1.0, 0]]), bank, k=1, device="cpu")
+    assert np.allclose(d, [0.0, 0.0, 1 - 1 / np.sqrt(2)], atol=1e-6)
+    assert knn_distance(np.array([[1.0, 0, 0]]), bank, k=3, device="cpu")[0] == pytest.approx(2 / 3)
+    e = group_entropy(np.array([[1.0, 0, 0], [0.5, 0.5, 0]]))
+    assert e[0] == pytest.approx(0, abs=1e-9) and e[1] == pytest.approx(np.log(2))
+
+
+def test_ood_bank_uses_whole_training_images_and_caches(tmp_path):
+    rows, parts = [], tmp_path / "parts" / "1"
+    parts.mkdir(parents=True)
+    for iid in range(6):
+        pd.DataFrame({"point_index": range(3), "jpeg": [_jpeg((20 * iid, 50, 50))] * 3}).to_parquet(
+            parts / f"{iid}.parquet")  # fmt: skip
+        for p in range(3):
+            rows.append({"patch_id": f"1/{iid}/{p}", "source_id": 1, "image_id": iid,
+                         "point_index": p, "split": "train" if iid < 5 else "val"})  # fmt: skip
+    table = pd.DataFrame(rows)
+    s = sample_training_patches(table, 5)
+    assert len(s) == 6 and s.groupby("image_id").size().eq(3).all() and 5 not in set(s.image_id)
+    cache = tmp_path / "bank.npz"
+    bank = ood_bank(table, tmp_path / "parts", FakePredictor(), cache, 5)
+    assert bank.shape == (6, 3) and np.allclose(np.linalg.norm(bank, axis=1), 1, atol=1e-3)
+    (parts / "0.parquet").unlink()  # a second call must come from the cache
+    assert np.allclose(ood_bank(table, tmp_path / "parts", FakePredictor(), cache, 5), bank)
 
 
 # --- cover and calls ----------------------------------------------------------------------

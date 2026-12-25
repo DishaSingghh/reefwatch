@@ -16,6 +16,9 @@ What a prediction is made of:
 - ``Calibrator.adjusted``: logit-adjusted scores. Used for one decision per point (macro recall),
   exactly as chosen on val.
 - ``Calibrator.group_probs``: class probabilities summed within each functional group (L1).
+- ``logits_and_embeddings``: the logits plus the feature vector the classifier's last layer
+  reads (fine-tune: pooled penultimate features; probe: standardised DINOv2 features), for the
+  out-of-distribution distance (``knn_distance``).
 
 Nothing here is fitted: every number comes from the run's files.
 """
@@ -130,14 +133,25 @@ class FinetunePredictor:
                                         pc.get("std", (0.229, 0.224, 0.225)))  # fmt: skip
 
     def logits(self, items: list, batch_size: int = 256, workers: int = 2) -> np.ndarray:
+        return self.logits_and_embeddings(items, batch_size, workers)[0]
+
+    def logits_and_embeddings(self, items: list, batch_size: int = 256,
+                              workers: int = 2) -> tuple[np.ndarray, np.ndarray]:  # fmt: skip
+        """Logits and the pooled penultimate features (what the classification layer reads)."""
         import torch
 
-        out = []
+        logits, embs = [], []
+        head = self.model.get_classifier()
         with torch.no_grad():
             for x in _loader(items, self.transform, batch_size, workers, self.device):
                 with torch.autocast(self.device.type, dtype=torch.float16, enabled=self.amp):
-                    out.append(self.model(x.to(self.device)).float().cpu().numpy())
-        return np.concatenate(out) if out else np.zeros((0, self.n_classes), dtype=np.float32)
+                    feats = self.model.forward_features(x.to(self.device))
+                    pre = self.model.forward_head(feats, pre_logits=True)
+                    logits.append(head(pre).float().cpu().numpy())
+                embs.append(pre.float().cpu().numpy())
+        if not logits:
+            return np.zeros((0, self.n_classes), np.float32), np.zeros((0, 0), np.float32)
+        return np.concatenate(logits), np.concatenate(embs)
 
 
 class ProbePredictor:
@@ -186,6 +200,11 @@ class ProbePredictor:
     def logits(self, items: list, batch_size: int = 256, workers: int = 2) -> np.ndarray:
         return self.logits_from_features(self.features(items, batch_size, workers))
 
+    def logits_and_embeddings(self, items: list, batch_size: int = 256,
+                              workers: int = 2) -> tuple[np.ndarray, np.ndarray]:  # fmt: skip
+        f = self.features(items, batch_size, workers)
+        return self.logits_from_features(f), self.scaler.transform(f).astype(np.float32)
+
 
 def load_predictor(run: str | Path, device: str = "auto"):
     run = Path(run)
@@ -194,3 +213,31 @@ def load_predictor(run: str | Path, device: str = "auto"):
     if (run / "features_train.npz").exists():
         return ProbePredictor(run, device)
     raise FileNotFoundError(f"{run}: neither best.pt (fine-tune) nor features_train.npz (probe)")
+
+
+def normalise(emb: np.ndarray) -> np.ndarray:
+    """Rows scaled to unit length (cosine geometry), as float32."""
+    emb = np.asarray(emb, dtype=np.float32)
+    return emb / np.maximum(np.linalg.norm(emb, axis=1, keepdims=True), 1e-12)
+
+
+def knn_distance(query: np.ndarray, bank: np.ndarray, k: int = 10, device: str = "auto",
+                 chunk: int = 4096) -> np.ndarray:  # fmt: skip
+    """Mean cosine distance from each query row to its ``k`` nearest rows of ``bank``.
+
+    Both inputs are normalised here. 0 = identical direction; larger = less like anything the
+    classifier was trained on.
+    """
+    import torch
+
+    dev = _device(device)
+    b = torch.as_tensor(normalise(bank), device=dev)
+    q_all = normalise(query)
+    k = min(k, len(bank))
+    out = np.empty(len(q_all), dtype=np.float32)
+    with torch.no_grad():
+        for s in range(0, len(q_all), chunk):
+            q = torch.as_tensor(q_all[s : s + chunk], device=dev)
+            top = (q @ b.T).topk(k, dim=1).values
+            out[s : s + chunk] = (1.0 - top.mean(1)).cpu().numpy()
+    return out

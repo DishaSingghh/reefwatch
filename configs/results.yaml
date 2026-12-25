@@ -19,6 +19,8 @@ noaa:                      # reefwatch.evaluation.noaa_predict and noaa_results
   overlap_max_dist: 8      # pHash bits for "same photo" (the ReefNet duplicate threshold)
   bootstrap: 1000          # resamples of sites for the cover-agreement intervals
   seed: 0
+  ood_bank_patches: 30000  # training patches (whole images, seed 0) that ood_knn is measured to
+  ood_k: 10                # ood_knn = mean cosine distance to the 10 nearest of them
 
 decision:                  # reefwatch.decision.baselines
   naive_threshold_pp: 10   # plain subtraction: CHANGE if |delta| >= this
