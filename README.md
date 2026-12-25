@@ -21,12 +21,60 @@ alerts compared with naively subtracting two cover estimates?
 |---|---|
 | Patch classifier (ConvNeXt-T on ReefNet patches, calibrated) | trained; DINOv2 linear probe as baseline |
 | Real repeat surveys (NOAA permanent sites, 2012-2025) | expert change labels and photos ready |
-| Evaluation (frozen test set, NOAA cover, no-learning baselines) | code ready, results pending |
+| Evaluation (frozen test set, NOAA cover, no-learning baselines) | classifier test set scored ([Results](#results)); NOAA results pending |
 | Comparability-aware pair model and abstaining decision rule | code ready (nested leave-one-site-out, conformal), results pending |
 | Demo app and report | last |
 
 Evaluation rules are written down in [`docs/DECISIONS.md`](docs/DECISIONS.md) and the locked
 [`docs/TEST_PLAN.md`](docs/TEST_PLAN.md) before results are produced. The Colab notebooks in `notebooks/` run each step on Google Drive data, in order.
+
+## Results
+
+### Patch classifier on ReefNet's held-out test set
+
+Scored once, on 2026-12-25, under the locked [`docs/TEST_PLAN.md`](docs/TEST_PLAN.md):
+ReefNet's own test images (official split), 2,470 images and 62,320 expert points, the image
+list frozen by [`data/splits/TEST_HASH.txt`](data/splits/TEST_HASH.txt). Both models were trained
+on the same 4,637 training images (about 1.4% of ReefNet's images) and calibrated on the same
+calibration split. Brackets: 95% intervals from 2,000 bootstrap resamples of test images.
+
+| Metric | ConvNeXt-T, fine-tuned | DINOv2 ViT-B/14, linear probe | Difference |
+|---|---|---|---|
+| **Macro recall over coral genera** (main metric) | **0.456** [0.443, 0.472] | 0.344 [0.331, 0.357] | **+0.113** [0.100, 0.126] |
+| Same, without logit adjustment | 0.448 [0.437, 0.464] | 0.317 [0.306, 0.329] | +0.131 [0.120, 0.145] |
+| Macro recall over functional groups, without logit adjustment | 0.652 [0.639, 0.664] | 0.540 [0.529, 0.552] | +0.111 [0.102, 0.120] |
+| Expected calibration error, raw -> calibrated | 0.010 -> 0.048 | 0.066 -> 0.015 | |
+| Negative log-likelihood, raw -> calibrated | 1.361 -> 1.272 | 1.599 -> 1.543 | |
+
+How to read it:
+
+- **Main metric**: recall of each coral genus, averaged with equal weight per genus (rare genera
+  count as much as common ones), predicting among coral genera only, with logit adjustment
+  (strength chosen on validation). Fixed before the test run.
+- **Validation was optimistic**: the same metric was 0.691 on validation, whose images were split
+  image by image from the training pool. The test number is the one to quote.
+- **Calibration** (sampler-prior correction, then temperature scaling, fitted on the calibration
+  split) brought the probe's calibration error from 6.6% to 1.5%. The fine-tuned model was
+  already well calibrated (1.0%); after calibration its log-likelihood improved but its
+  calibration error rose to 4.8% on test.
+- Not directly comparable with the ReefNet paper's benchmark, which uses 39 classes, labels
+  filtered by expert agreement and far more training data.
+
+### Change alerts on NOAA site pairs
+
+Pending: cover agreement with the experts, the baselines, and the pair model with its conformal
+decision rule on the 96 labelled NOAA site pairs.
+
+### Reproduce
+
+No data is committed; the steps run on Google Drive data with the Colab notebooks in
+`notebooks/`, in order (04 to 09). The test table above is notebook 08 section 3:
+
+```bash
+python -m reefwatch.evaluation.test_eval --root "$ROOT" --patches /content/test_patches
+```
+
+Once scored, the command prints the stored result instead of scoring again.
 
 ## Setup
 
