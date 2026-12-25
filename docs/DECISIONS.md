@@ -310,6 +310,9 @@ seen. Settings live in `configs/results.yaml`.
   cluster-robust SE). Scored on CHANGE pairs as caught (right direction), wrong direction, missed
   or sent to review; on NO_CHANGE pairs as false alarm, correct or sent to review. Wilson 95%
   intervals; exact McNemar test for false alarms of counted subtraction against the label rule.
+- **Final classifier**: the tier S ConvNeXt-T (`results/convnext_s_official_seed0`) with its
+  calibration, as trained. The larger tier M is not fetched; the test split is scored once with
+  this model and is not reused for a later one.
 - **Too few stable pairs for separate calibration and test sets** (46 NO_CHANGE): the ReefWatch
   pair model and its conformal thresholds will be fitted with nested leave-one-site-out
   cross-fitting, so each site is scored by a model and thresholds fitted on the other sites only.
