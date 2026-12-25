@@ -293,7 +293,7 @@ seen. Settings live in `configs/results.yaml`.
   ConvNeXt-T; the DINOv2 probe is the comparison. Headline metrics: macro recall over coral genera
   (within corals and strict) and over functional groups, with the logit adjustment chosen on val;
   raw values reported next to them; NLL and ECE before and after calibration. 95% intervals from
-  1,000 bootstrap resamples of test images (seed 0); the model difference is paired.
+  2,000 bootstrap resamples of test images (seed 0); the model difference is paired.
 - **Overlap check** (`reefwatch.evaluation.overlap`): ReefNet contains NOAA's CREP-REA CoralNet
   collections. Every NOAA photo is compared with every fetched ReefNet image by file stem and by
   pHash (at most 8 bits, the duplicate threshold checked by eye). Photos matching a train, val or
@@ -301,7 +301,7 @@ seen. Settings live in `configs/results.yaml`.
 - **NOAA cover** (`reefwatch.change.cover`): scored on exactly the expert points the labels come
   from (robot points skipped). Main estimate: mean calibrated hard-coral probability per visit;
   counted cover reported next to it. Agreement with expert cover: MAE, bias, RMSE, Pearson r,
-  Lin's concordance, 95% intervals from 1,000 bootstrap resamples of sites.
+  Lin's concordance, 95% intervals from 2,000 bootstrap resamples of sites.
 - A pair gets a decision only if both visits keep at least 10 scored photos and 100 scored expert
   points (the label rule's guard); the rest are reported as not scored.
 - Per-point uncertainty, stored with the NOAA predictions for the pair model: `entropy` of the
