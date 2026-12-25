@@ -1,0 +1,26 @@
+# Evaluation settings (reefwatch.evaluation.*). Fixed before any test-set or NOAA-pair result was
+# seen; a change after that needs an entry in docs/DECISIONS.md saying why.
+runs:                      # relative to the data root
+  main: results/convnext_s_official_seed0     # the classifier the claims are about
+  baseline: results/dinov2_probe_s_official   # DINOv2 linear probe, for comparison
+
+test:                      # reefwatch.evaluation.test_eval (run once)
+  protocol: official
+  bootstrap: 1000          # resamples of test images for the 95% intervals
+  seed: 0
+  out: results/test_eval
+
+noaa:                      # reefwatch.evaluation.noaa_predict and noaa_results
+  predictions: data/interim/noaa_predictions   # one parquet of point predictions per run
+  out: results/noaa_eval
+  group: hard_coral        # cover group, as in configs/change.yaml
+  min_photos: 10           # scored photos per visit, else the pair gets no decision
+  min_points: 100          # scored expert points per visit (same as the label rule)
+  overlap_max_dist: 8      # pHash bits for "same photo" (the ReefNet duplicate threshold)
+  bootstrap: 1000          # resamples of sites for the cover-agreement intervals
+  seed: 0
+
+decision:                  # reefwatch.decision.baselines
+  naive_threshold_pp: 10   # plain subtraction: CHANGE if |delta| >= this
+  change_min_pp: 10        # significance rule: same effect size as the expert labels
+  alpha: 0.05

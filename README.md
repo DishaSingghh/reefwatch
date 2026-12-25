@@ -17,7 +17,16 @@ alerts compared with naively subtracting two cover estimates?
 
 ## Status
 
-Early stage: repository scaffold, data ingestion next.
+| Part | State |
+|---|---|
+| Patch classifier (ConvNeXt-T on ReefNet patches, calibrated) | trained; DINOv2 linear probe as baseline |
+| Real repeat surveys (NOAA permanent sites, 2012-2025) | expert change labels and photos ready |
+| Evaluation (frozen test set, NOAA cover, no-learning baselines) | code ready, results pending |
+| Comparability-aware pair model and abstaining decision rule | next |
+| Demo app and report | last |
+
+Evaluation rules are written down in [`docs/DECISIONS.md`](docs/DECISIONS.md) before results are
+produced. The Colab notebooks in `notebooks/` run each step on Google Drive data, in order.
 
 ## Setup
 
