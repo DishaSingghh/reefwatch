@@ -6,6 +6,7 @@ paths:
   images: data/raw/noaa/images         # shrunk copies, one folder per visit
   parts: data/patches/noaa             # one Parquet of patches per photo, one folder per visit
   log: data/interim/noaa_photo_log.csv
+  archive_cache: data/interim/noaa_archive_folders.json   # accession -> archive folder, found once
 
 photos:
   which: labelled          # labelled = CHANGE and NO_CHANGE pairs; all = every site pair
@@ -19,10 +20,12 @@ patches:                   # identical to the training patches (configs/data.yam
 
 user_agent: reefwatch-personal-project (python-requests)
 
-# NCEI's download link for an accession; it should redirect to the archive folder. If it does not,
-# put the folder under archive_folders (e.g. "0317416": https://www.ncei.noaa.gov/data/oceans/
-# archive/arc0247/0317416/).
-archive_url: https://www.ncei.noaa.gov/archive/accession/download/{n}
+# NCEI keeps every accession under <archive_root>/arcXXXX/<accession>/; the arc folder is found
+# by scanning the arc pages once. archive_folders can name a folder by hand instead, e.g.
+#   "0317416": https://www.ncei.noaa.gov/data/oceans/archive/arc0247/0317416/
+# (NCEI's accession landing pages and download links were down with 503 on 2026-12-24; these
+# plain folders worked.)
+archive_root: https://www.ncei.noaa.gov/data/oceans/archive/
 archive_folders: {}
 
 regions:                   # REGION_NAME in the labels -> key below

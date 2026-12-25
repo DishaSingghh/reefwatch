@@ -144,7 +144,8 @@ def index_accession(url: str, session: requests.Session) -> dict[str, tuple]:
     """photo key -> ("file", url) or ("zip", zip url, member name), for all JPEGs in the
     accession folder, inside zips included (only the zips' tables of contents are read)."""
     found: dict[str, tuple] = {}
-    for f in list_index(url, session):
+    # Newest version folder first (e.g. 2.1/ before 1.1/), so its copy wins.
+    for f in sorted(list_index(url, session), key=lambda f: f["url"], reverse=True):
         low = f["name"].lower()
         if low.endswith(JPEG_EXT):
             found.setdefault(photo_key(f["name"]), ("file", f["url"]))
@@ -230,22 +231,43 @@ def append_log(path: Path, row: dict) -> None:
             w.writerow(row)
 
 
-def accession_url(region: str, year: int, cfg) -> tuple[str | None, str | None]:
-    """(accession number, archive folder URL) for a region and year, or (None, None)."""
+def accession_of(region: str, year: int, cfg) -> str | None:
+    """Image accession number (7 digits) for a region and survey year, or None."""
     acc = cfg.accessions.get(cfg.regions.get(region, ""), {}).get(int(year))
-    if acc is None:
-        return None, None
-    acc = f"{int(acc):07d}"
-    folder = (cfg.get("archive_folders") or {}).get(acc)
-    return acc, folder or cfg.archive_url.format(n=int(acc))
+    return None if acc is None else f"{int(acc):07d}"
 
 
-def resolve_folder(url: str, session: requests.Session) -> str:
-    """Follow redirects (NCEI's download link points to the archive folder) to a folder URL."""
-    r = session.get(url, timeout=60, allow_redirects=True)
-    r.raise_for_status()
-    final = r.url
-    return final if final.endswith("/") else final + "/"
+def find_archive_folders(
+    wanted: set[str], session: requests.Session, archive_root: str, cache: Path | None = None
+) -> dict[str, str]:
+    """Archive folder URL of each wanted accession.
+
+    NCEI keeps accession NNNNNNN under ``<archive_root>/arcXXXX/NNNNNNN/``, and the arc number
+    cannot be derived from the accession number, so the "arc" folder pages are scanned (newest
+    first) until every wanted accession is found. The answer is cached in ``cache``.
+    """
+    import json
+
+    found = json.loads(cache.read_text()) if cache and cache.exists() else {}
+    missing = set(wanted) - set(found)
+    if missing:
+        root = archive_root if archive_root.endswith("/") else archive_root + "/"
+        r = session.get(root, timeout=60)
+        r.raise_for_status()
+        arcs = sorted(set(re.findall(r'href="(arc\d+)/"', r.text)), reverse=True)
+        for arc in arcs:
+            page = session.get(f"{root}{arc}/", timeout=60)
+            if page.status_code != 200:
+                continue
+            for acc in set(re.findall(r'href="(\d{7})/"', page.text)) & missing:
+                found[acc] = f"{root}{arc}/{acc}/"
+                missing.discard(acc)
+            if not missing:
+                break
+        if cache:
+            cache.parent.mkdir(parents=True, exist_ok=True)
+            cache.write_text(json.dumps(found, indent=1, sort_keys=True))
+    return {a: found[a] for a in wanted if a in found}
 
 
 def run(root: Path, cfg, step: str, limit: int | None = None, workers: int = 8) -> pd.DataFrame:
@@ -256,9 +278,8 @@ def run(root: Path, cfg, step: str, limit: int | None = None, workers: int = 8) 
     photos = pts.groupby("Image_name").agg(region=("REGION_NAME", "first"),
                                            year=("survey_year", "first"),
                                            visit=("SITEVISITID", "first"))  # fmt: skip
-    found = [accession_url(r, y, cfg) for r, y in zip(photos.region, photos.year, strict=True)]
-    photos["accession"] = [a for a, _ in found]
-    photos["folder"] = [f for _, f in found]
+    photos["accession"] = [accession_of(r, y, cfg)
+                           for r, y in zip(photos.region, photos.year, strict=True)]  # fmt: skip
     summary = (photos.groupby(["region", "year"], dropna=False)
                .agg(photos=("visit", "size"), accession=("accession", "first"))
                .reset_index())  # fmt: skip
@@ -272,16 +293,24 @@ def run(root: Path, cfg, step: str, limit: int | None = None, workers: int = 8) 
             local.s.headers["User-Agent"] = cfg.user_agent
         return local.s
 
-    folders, indexes = {}, {}
-    for acc, url in (
-        photos.dropna(subset=["accession"]).groupby("accession")["folder"].first().items()
-    ):
+    wanted = set(photos["accession"].dropna())
+    folders = {a: f for a, f in (cfg.get("archive_folders") or {}).items() if a in wanted}
+    try:
+        folders |= find_archive_folders(wanted - set(folders), session(), cfg.archive_root,
+                                        root / cfg.paths.archive_cache)  # fmt: skip
+    except Exception as e:
+        log.warning("could not scan %s: %r", cfg.archive_root, e)
+    indexes = {}
+    for acc in sorted(wanted):
+        if acc not in folders:
+            log.warning("accession %s: archive folder not found under %s", acc, cfg.archive_root)
+            indexes[acc] = None
+            continue
         try:
-            folders[acc] = resolve_folder(url, session())
             indexes[acc] = index_accession(folders[acc], session())
             log.info("accession %s: %s -> %d JPEGs", acc, folders[acc], len(indexes[acc]))
         except Exception as e:  # report and carry on with the other accessions
-            log.warning("accession %s (%s): %r", acc, url, e)
+            log.warning("accession %s (%s): %r", acc, folders[acc], e)
             indexes[acc] = None
     if step == "list":
         for acc, idx in indexes.items():

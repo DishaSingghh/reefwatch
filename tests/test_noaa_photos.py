@@ -2,6 +2,7 @@
 "Index of" listing, a zip of photos and a loose JPEG), with HTTP range requests."""
 
 import io
+import json
 import os
 import re
 import threading
@@ -52,7 +53,10 @@ def jpeg(w=2000, h=1500, seed=0):
 @pytest.fixture
 def server(tmp_path):
     site = tmp_path / "www"
-    data = site / "arc" / "0000001" / "1.1" / "data" / "0-data"
+    archive = site / "data" / "oceans" / "archive"
+    for arc in ("arc0001", "arc0003"):
+        (archive / arc / "0000009").mkdir(parents=True)  # other accessions
+    data = archive / "arc0002" / "0000001" / "1.1" / "data" / "0-data"
     (data / "loose").mkdir(parents=True)
     with zipfile.ZipFile(data / "IMAGES_2015.zip", "w") as z:
         z.writestr("IMAGES/A_2015_A_1.JPG", jpeg(seed=1))
@@ -89,14 +93,14 @@ def config(url):
     cfg = OmegaConf.load("configs/noaa_photos.yaml")
     cfg.regions = {"Test Region": "test"}
     cfg.accessions = {"test": {2015: 1, 2019: 1}}  # 2016 has no accession
-    cfg.archive_folders = {"0000001": f"{url}/arc/0000001/"}
+    cfg.archive_root = f"{url}/data/oceans/archive/"
     return cfg
 
 
 def test_range_file_reads_like_a_local_file(server):
     import requests
 
-    url = f"{server}/arc/0000001/1.1/data/0-data/loose/A_2019_A_1.jpg"
+    url = f"{server}/data/oceans/archive/arc0002/0000001/1.1/data/0-data/loose/A_2019_A_1.jpg"
     f = HttpRangeFile(url, requests.Session(), block=1000)
     whole = requests.get(url).content
     assert f.size == len(whole)
@@ -109,7 +113,8 @@ def test_range_file_reads_like_a_local_file(server):
 def test_list_index_recurses_and_stays_inside(server):
     import requests
 
-    names = sorted(f["name"] for f in list_index(f"{server}/arc/0000001/", requests.Session()))
+    folder = f"{server}/data/oceans/archive/arc0002/0000001/"
+    names = sorted(f["name"] for f in list_index(folder, requests.Session()))
     assert names == ["A_2019_A_1.jpg", "A_2019_A_2.jpg", "IMAGES_2015.zip"]
 
 
@@ -119,6 +124,9 @@ def test_list_and_fetch(server, tmp_path):
     cfg = config(server)
     summary = run(root, cfg, "list")
     assert set(summary["photos"]) == {3, 2, 1}
+    # The accession's arc folder was found by scanning the arc pages, and cached.
+    cache = json.loads((root / "data/interim/noaa_archive_folders.json").read_text())
+    assert cache == {"0000001": f"{server}/data/oceans/archive/arc0002/0000001/"}
 
     RangeHandler.ranges.clear()
     logged = run(root, cfg, "fetch", workers=2).set_index("Image_name")
@@ -144,3 +152,16 @@ def test_list_and_fetch(server, tmp_path):
     # A rerun only retries what failed.
     again = run(root, cfg, "fetch", workers=2)
     assert (again["status"] == "ok").sum() == 3 and len(again) == 9
+
+
+def test_find_archive_folders_uses_the_cache(server, tmp_path):
+    import requests
+
+    from reefwatch.data.noaa_photos import find_archive_folders
+
+    cache = tmp_path / "folders.json"
+    cache.write_text(json.dumps({"0000005": "https://example.org/arc9/0000005/"}))
+    root = f"{server}/data/oceans/archive/"
+    got = find_archive_folders({"0000001", "0000005", "0000404"}, requests.Session(), root, cache)
+    assert got == {"0000001": f"{root}arc0002/0000001/",
+                   "0000005": "https://example.org/arc9/0000005/"}  # fmt: skip
