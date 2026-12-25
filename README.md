@@ -21,7 +21,7 @@ alerts compared with naively subtracting two cover estimates?
 |---|---|
 | Patch classifier (ConvNeXt-T on ReefNet patches, calibrated) | trained; DINOv2 linear probe as baseline |
 | Real repeat surveys (NOAA permanent sites, 2012-2025) | expert change labels and photos ready |
-| Evaluation (frozen test set, NOAA cover, no-learning baselines) | classifier test set scored ([Results](#results)); NOAA results pending |
+| Evaluation (frozen test set, NOAA cover, no-learning baselines) | done, see [Results](#results) |
 | Comparability-aware pair model and abstaining decision rule | code ready (nested leave-one-site-out, conformal), results pending |
 | Demo app and report | last |
 
@@ -60,15 +60,38 @@ How to read it:
 - Not directly comparable with the ReefNet paper's benchmark, which uses 39 classes, labels
   filtered by expert agreement and far more training data.
 
-### Change alerts on NOAA site pairs
+### Hard-coral cover on NOAA permanent sites (surveys never used for training)
 
-Pending: cover agreement with the experts, the baselines, and the pair model with its conformal
-decision rule on the 96 labelled NOAA site pairs.
+Every expert-labelled point of the fetched NOAA photoquadrats (41,625 points) was classified, and
+each visit's hard-coral cover was taken as the average calibrated hard-coral probability over its
+points. 25 NOAA photos that also appear in ReefNet's training, validation or calibration images
+were found (same file name and same perceptual hash) and left out. Brackets: 95% intervals from
+2,000 resamples of sites.
+
+| Per visit (161 visits, 80 sites) | ConvNeXt-T | DINOv2 probe |
+|---|---|---|
+| Mean absolute error vs expert cover | **3.7 pp** [2.9, 4.6] | 5.2 pp [4.4, 6.1] |
+| Bias (model minus expert) | +1.8 pp [0.7, 2.9] | +2.7 pp [1.6, 3.9] |
+| Pearson r / concordance | 0.959 / 0.952 | 0.946 / 0.926 |
+| Hard-coral recall / precision per point | 0.880 / 0.792 | 0.795 / 0.722 |
+
+Change between consecutive visits, no-learning baselines on the ConvNeXt-T cover (81 site pairs
+with enough photos and expert points; labels from the experts' own points):
+
+| Baseline | Changed pairs caught (of 41) | Wrong direction | False alarms on stable pairs (of 40) |
+|---|---|---|---|
+| Count points, then subtract (abs change >= 10 pp) | 35 | 0 | 3 |
+| Average probabilities, then subtract | 33 | 0 | 3 |
+| Expert significance rule on model points | 33 | 0 | 2 |
+
+The pair model with its conformal REVIEW rule is next; its settings and tests are fixed in the
+test plan.
 
 ### Reproduce
 
 No data is committed; the steps run on Google Drive data with the Colab notebooks in
-`notebooks/`, in order (04 to 09). The test table above is notebook 08 section 3:
+`notebooks/`, in order (04 to 09). The test table is notebook 08 section 3; the NOAA tables are
+sections 1 and 2.
 
 ```bash
 python -m reefwatch.evaluation.test_eval --root "$ROOT" --patches /content/test_patches
