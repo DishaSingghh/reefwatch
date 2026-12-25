@@ -19,3 +19,12 @@ registration:
   scale_max: 1.25
   min_overlap: 0.6
   mask_border_frac: 0.0   # ignore this share of each side (e.g. a quadrat frame); 0 = off
+
+noaa:                     # reefwatch.comparability.noaa_pairs, files in data/interim
+  quality_file: noaa_quality.parquet
+  registration_file: noaa_registration.parquet
+  summary_file: noaa_registration_summary.json
+  neg_min_gap: 5          # negative control: photo numbers at least this far apart (or other tape)
+  neg_per_visit: 10       # negative pairs drawn per visit
+  seed: 0
+  reject: 0.95            # inlier-ratio threshold = this quantile of the negative pairs
