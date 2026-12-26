@@ -6,8 +6,9 @@ Both kinds of run leave the same two files behind, written by training and by
 - ``summary.json``: class list, training class counts, sampler, the config used;
 - ``calibration.json``: temperature T (fitted on cal) and logit-adjustment tau (chosen on val).
 
-A run is a fine-tune if it holds ``best.pt`` and a DINOv2 probe if it holds
-``fit_C<best C>.npz``.
+A run is an ensemble of fine-tunes if its ``summary.json`` says ``"kind": "ensemble"``
+(``reefwatch.models.ensemble``), a fine-tune if it holds ``best.pt`` and a DINOv2 probe if it
+holds ``fit_C<best C>.npz``.
 
 What a prediction is made of:
 
@@ -141,14 +142,57 @@ class FinetunePredictor:
         import torch
 
         logits, embs = [], []
-        head = self.model.get_classifier()
         with torch.no_grad():
             for x in _loader(items, self.transform, batch_size, workers, self.device):
-                with torch.autocast(self.device.type, dtype=torch.float16, enabled=self.amp):
-                    feats = self.model.forward_features(x.to(self.device))
-                    pre = self.model.forward_head(feats, pre_logits=True)
-                    logits.append(head(pre).float().cpu().numpy())
-                embs.append(pre.float().cpu().numpy())
+                z, pre = self.batch(x)
+                logits.append(z)
+                embs.append(pre)
+        if not logits:
+            return np.zeros((0, self.n_classes), np.float32), np.zeros((0, 0), np.float32)
+        return np.concatenate(logits), np.concatenate(embs)
+
+    def batch(self, x) -> tuple[np.ndarray, np.ndarray]:
+        """(logits, pooled penultimate features) of one batch of transformed images."""
+        import torch
+
+        with torch.autocast(self.device.type, dtype=torch.float16, enabled=self.amp):
+            feats = self.model.forward_features(x.to(self.device))
+            pre = self.model.forward_head(feats, pre_logits=True)
+            z = self.model.get_classifier()(pre)
+        return z.float().cpu().numpy(), pre.float().cpu().numpy()
+
+
+class EnsemblePredictor:
+    """Several fine-tuned runs of one recipe (``reefwatch.models.ensemble``): the mean of their
+    logits, and the first member's (seed 0) features for the out-of-distribution distance.
+
+    Each batch is read and transformed once and passed through every member."""
+
+    kind = "ensemble"
+
+    def __init__(self, run: str | Path, device: str = "auto"):
+        from reefwatch.models.ensemble import member_runs
+
+        self.members = [FinetunePredictor(m, device) for m in member_runs(run)]
+        first = self.members[0]
+        self.device, self.transform, self.n_classes = first.device, first.transform, first.n_classes
+
+    def logits(self, items: list, batch_size: int = 256, workers: int = 2) -> np.ndarray:
+        return self.logits_and_embeddings(items, batch_size, workers)[0]
+
+    def logits_and_embeddings(self, items: list, batch_size: int = 256,
+                              workers: int = 2) -> tuple[np.ndarray, np.ndarray]:  # fmt: skip
+        import torch
+
+        logits, embs = [], []
+        with torch.no_grad():
+            for x in _loader(items, self.transform, batch_size, workers, self.device):
+                outs = [m.batch(x) for m in self.members]
+                total = np.zeros_like(outs[0][0], dtype=np.float64)
+                for z, _ in outs:
+                    total += z
+                logits.append((total / len(outs)).astype(np.float32))
+                embs.append(outs[0][1])
         if not logits:
             return np.zeros((0, self.n_classes), np.float32), np.zeros((0, 0), np.float32)
         return np.concatenate(logits), np.concatenate(embs)
@@ -207,12 +251,18 @@ class ProbePredictor:
 
 
 def load_predictor(run: str | Path, device: str = "auto"):
+    from reefwatch.models.ensemble import is_ensemble
+
     run = Path(run)
+    if is_ensemble(run):
+        return EnsemblePredictor(run, device)
     if (run / "best.pt").exists():
         return FinetunePredictor(run, device)
     if (run / "features_train.npz").exists():
         return ProbePredictor(run, device)
-    raise FileNotFoundError(f"{run}: neither best.pt (fine-tune) nor features_train.npz (probe)")
+    raise FileNotFoundError(
+        f"{run}: no ensemble summary, best.pt (fine-tune) or features_train.npz (probe)"
+    )
 
 
 def normalise(emb: np.ndarray) -> np.ndarray:

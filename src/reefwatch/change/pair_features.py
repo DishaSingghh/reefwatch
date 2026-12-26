@@ -45,12 +45,15 @@ QUALITY_COLS = {"cast_lab": "cast", "haze_gb": "haze", "log_lapvar": "lapvar", "
                 "clip_frac": "clip"}  # fmt: skip
 
 
-def usable_photos(quality: pd.DataFrame, clip_max: float = 0.25,
-                  lapvar_quantile: float = 0.02) -> tuple[set[str], dict]:  # fmt: skip
-    """Photos passing the hard gates, and the gate values used."""
+def usable_photos(quality: pd.DataFrame, clip_max: float = 0.25, lapvar_quantile: float = 0.02,
+                  lap_min: float | None = None) -> tuple[set[str], dict]:  # fmt: skip
+    """Photos passing the hard gates, and the gate values used. ``lap_min`` fixes the sharpness
+    threshold (the stress test reuses the one from the real photos) instead of taking the
+    ``lapvar_quantile`` quantile of ``quality``."""
     q = quality[quality["error"].isna()] if "error" in quality else quality
     q = q.dropna(subset=["log_lapvar", "clip_frac"])
-    lap_min = float(q["log_lapvar"].quantile(lapvar_quantile)) if len(q) else float("nan")
+    if lap_min is None:
+        lap_min = float(q["log_lapvar"].quantile(lapvar_quantile)) if len(q) else float("nan")
     ok = q[(q["clip_frac"] <= clip_max) & (q["log_lapvar"] >= lap_min)]
     info = {"photos_with_quality": int(len(q)), "lapvar_min": lap_min,
             "unusable_clipped": int((q["clip_frac"] > clip_max).sum()),
@@ -92,9 +95,12 @@ def registration_table(reg: pd.DataFrame, usable: set[str], threshold: float) ->
 
 
 def pair_table(labels: pd.DataFrame, pred: pd.DataFrame, quality: pd.DataFrame,
-               reg: pd.DataFrame, reg_threshold: float, seen: set[str], cfg) -> tuple:  # fmt: skip
-    """(one row per site pair with label, y, gate_ok, features and baseline deltas; gate info)."""
-    usable, info = usable_photos(quality, float(cfg.clip_max), float(cfg.lapvar_quantile))
+               reg: pd.DataFrame, reg_threshold: float, seen: set[str], cfg,
+               lap_min: float | None = None) -> tuple:  # fmt: skip
+    """(one row per site pair with label, y, gate_ok, features and baseline deltas; gate info).
+    ``lap_min``: fixed sharpness threshold of the hard gate (see ``usable_photos``)."""
+    usable, info = usable_photos(quality, float(cfg.clip_max), float(cfg.lapvar_quantile),
+                                 lap_min)  # fmt: skip
     vt = visit_table(pred, quality, usable, seen, cfg.group).set_index("SITEVISITID")
     rt = registration_table(reg, usable, reg_threshold).set_index(["visit_a", "visit_b"])
     # Baselines: ungated covers, as in reefwatch.change.cover (overlap check only).

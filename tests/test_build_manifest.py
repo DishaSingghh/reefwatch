@@ -116,3 +116,23 @@ def test_review_files(root):
     assert first["url_a"].endswith("/image/11/view/")
     table = pd.read_csv(root / "manifests" / "dedup_thresholds.csv")
     assert table.loc[table["threshold"] == 1, "images_dropped"].item() == 1
+
+
+def test_version_2_writes_its_own_folder_and_keeps_version_1_test_images(root):
+    img1, _ = run(root)
+    cfg = OmegaConf.load(root / "data.yaml")
+    cfg.paths.splits = "splits"
+    OmegaConf.save(cfg, root / "data.yaml")
+    with pytest.raises(SystemExit, match="official_test.txt"):
+        run(root, "--version", "v2")
+    (root / "splits").mkdir()
+    # Version 1's official test list: t1. Version 2 keeps it, and drops its training copy a1.
+    (root / "splits" / "official_test.txt").write_text("1/13\n")
+    main(["--config", str(root / "data.yaml"), "--root", str(root), "--tiers", "S", "test",
+          "--threshold", "2", "--version", "v2"])  # fmt: skip
+    img2 = pd.read_parquet(root / "manifests_v2" / "images.parquet")
+    pd.testing.assert_frame_equal(pd.read_parquet(root / "manifests" / "images.parquet"), img1)
+    assert (
+        img2.set_index("Image_name")["status"].to_dict()
+        == img1.set_index("Image_name")["status"].to_dict()
+    )

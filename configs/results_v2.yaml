@@ -1,0 +1,30 @@
+# Version 2 evaluation settings: configs/results.yaml with only the version and the two runs
+# changed (a test checks that every other setting is the same). Rules: docs/DECISIONS.md,
+# 2026-12-26, "Version 2". Pass it as --results-config configs/results_v2.yaml.
+version: v2                # writes to <folder>_v2 and reads data/manifests_v2; v1 stays as it is
+runs:                      # relative to the data root
+  main: results/convnext_m_official_ensemble  # 3 ConvNeXt-T seeds on tiers S + M, logits averaged
+  baseline: results/dinov2_probe_m_official   # DINOv2 linear probe refitted on the same data
+
+test:                      # reefwatch.evaluation.test_eval (run once)
+  protocol: official
+  bootstrap: 2000          # resamples of test images for the 95% intervals
+  seed: 0
+  out: results/test_eval
+
+noaa:                      # reefwatch.evaluation.noaa_predict and noaa_results
+  predictions: data/interim/noaa_predictions   # one parquet of point predictions per run
+  out: results/noaa_eval
+  group: hard_coral        # cover group, as in configs/change.yaml
+  min_photos: 10           # scored photos per visit, else the pair gets no decision
+  min_points: 100          # scored expert points per visit (same as the label rule)
+  overlap_max_dist: 8      # pHash bits for "same photo" (the ReefNet duplicate threshold)
+  bootstrap: 2000          # resamples of sites for the cover-agreement intervals
+  seed: 0
+  ood_bank_patches: 30000  # training patches (whole images, seed 0) that ood_knn is measured to
+  ood_k: 10                # ood_knn = mean cosine distance to the 10 nearest of them
+
+decision:                  # reefwatch.decision.baselines
+  naive_threshold_pp: 10   # plain subtraction: CHANGE if |delta| >= this
+  change_min_pp: 10        # significance rule: same effect size as the expert labels
+  alpha: 0.05

@@ -76,16 +76,28 @@ def homography_checks(h_mat: np.ndarray, shape_a, shape_b) -> tuple[float, float
     return scale, float(area / (wb * hb))
 
 
+def keypoints(img: np.ndarray, cfg: dict | None = None) -> tuple:
+    """ORB keypoints and descriptors of one photo, plus the resized grey image's shape. Computed
+    once, they can be reused for every registration of that photo (``register_keypoints``)."""
+    c = DEFAULTS | dict(cfg or {})
+    g = _gray(img, c["long_side"])
+    orb = cv2.ORB_create(nfeatures=int(c["n_features"]))
+    k, d = orb.detectAndCompute(g, _border_mask(g.shape, c["mask_border_frac"]))
+    return k, d, g.shape
+
+
 def register(img_a: np.ndarray, img_b: np.ndarray, cfg: dict | None = None) -> dict:
     """Align photo A onto photo B. Returns n_matches, n_inliers, inlier_ratio, scale, overlap,
     status ("OK" / "WEAK" / "FAIL") and the 3x3 homography (A -> B, resized pixels) or None."""
+    return register_keypoints(keypoints(img_a, cfg), keypoints(img_b, cfg), cfg)
+
+
+def register_keypoints(kp_a: tuple, kp_b: tuple, cfg: dict | None = None) -> dict:
+    """``register`` from the output of ``keypoints`` for each photo."""
     c = DEFAULTS | dict(cfg or {})
-    ga, gb = _gray(img_a, c["long_side"]), _gray(img_b, c["long_side"])
+    (ka, da, shape_a), (kb, db, shape_b) = kp_a, kp_b
     out = {"n_matches": 0, "n_inliers": 0, "inlier_ratio": 0.0, "scale": float("nan"),
            "overlap": 0.0, "status": "FAIL", "homography": None}  # fmt: skip
-    orb = cv2.ORB_create(nfeatures=int(c["n_features"]))
-    ka, da = orb.detectAndCompute(ga, _border_mask(ga.shape, c["mask_border_frac"]))
-    kb, db = orb.detectAndCompute(gb, _border_mask(gb.shape, c["mask_border_frac"]))
     if da is None or db is None or len(ka) < 4 or len(kb) < 4:
         return out
     knn = cv2.BFMatcher(cv2.NORM_HAMMING).knnMatch(da, db, k=2)
@@ -101,7 +113,7 @@ def register(img_a: np.ndarray, img_b: np.ndarray, cfg: dict | None = None) -> d
         return out
     n_in = int(mask.sum())
     ratio = n_in / len(good)
-    scale, overlap = homography_checks(h_mat, ga.shape, gb.shape)
+    scale, overlap = homography_checks(h_mat, shape_a, shape_b)
     sane = c["scale_min"] <= scale <= c["scale_max"] and overlap >= c["min_overlap"]
     if sane and n_in >= c["ok_min_inliers"] and ratio >= c["ok_min_ratio"]:
         status = "OK"

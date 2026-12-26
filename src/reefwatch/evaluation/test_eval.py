@@ -180,6 +180,7 @@ def run_name(run: str | Path) -> str:
 
 def main(argv: list[str] | None = None) -> None:
     from reefwatch.evaluation.predict import Calibrator, load_predictor
+    from reefwatch.evaluation.versions import version_of, versioned
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", datefmt="%H:%M:%S")
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -197,7 +198,7 @@ def main(argv: list[str] | None = None) -> None:
     cfg = OmegaConf.load(args.config)
     rcfg = OmegaConf.load(args.results_config)
     root = Path(args.root or cfg.paths.root)
-    out = root / rcfg.test.out
+    out = root / versioned(rcfg.test.out, version_of(rcfg))
     result_file = out / "test_results.json"
     if result_file.exists() and not args.force:
         log.info("test set already scored; stored result (use --force to score again):")
@@ -210,7 +211,9 @@ def main(argv: list[str] | None = None) -> None:
             for r in (args.runs or [rcfg.runs.main, rcfg.runs.baseline])]  # fmt: skip
 
     protocol = rcfg.test.protocol
-    man = root / cfg.paths.manifests
+    # A later version reads its own manifests; its test set must still match version 1's frozen
+    # hash (--hash-file defaults to the committed data/splits/TEST_HASH.txt).
+    man = root / versioned(cfg.paths.manifests, version_of(rcfg))
     splits = pd.read_parquet(man / "splits.parquet")
     h = check_frozen(splits, protocol, Path(args.hash_file))
     log.info("test set matches the frozen hash %s...", h[:12])

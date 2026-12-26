@@ -323,3 +323,86 @@ seen. Settings live in `configs/results.yaml`.
   pair model and its conformal thresholds will be fitted with nested leave-one-site-out
   cross-fitting, so each site is scored by a model and thresholds fitted on the other sites only.
   No label rule is loosened to make more pairs.
+
+## 2026-12-26 — Version 2: the planned larger classifier, fixed before it is trained or scored
+
+Version 1 (tier S, one seed) was scored early on purpose (2026-12-25). Its results stay as
+recorded and are always reported next to version 2. Version 2 resumes the original plan:
+
+- **Data**: tier M (29,673 images from ReefNet's training pool, cap 4,000 points per class) is
+  added to tier S. The manifest, duplicate check (pHash at most 8 bits, across all tiers) and
+  splits are rebuilt. The official test set must not change: `reefwatch.data.splits` now freezes
+  each protocol's test set on its own and refuses any change to the official one. The group test
+  set, never scored, takes in tier M's images from its held-out sources and is re-frozen once
+  (`--refreeze group`); the new hash is recorded here when it exists.
+- **Classifier**: ConvNeXt-T with the version 1 recipe (`configs/train_convnext.yaml`) except up
+  to 15 epochs with early stopping on validation macro recall (patience 4), seeds 0, 1 and 2. The
+  ensemble averages the seeds' logits and is calibrated as one model on the calibration split
+  (prior correction, then temperature); the logit-adjustment strength is chosen on validation.
+  Out-of-distribution distances use seed 0's embeddings. If fewer than three seeds can be
+  trained, the ensemble is the seeds that finished, decided and recorded before any scoring.
+- **Comparison**: the DINOv2 linear probe refitted on the version 2 training split, C chosen on
+  validation, calibrated on the calibration split.
+- **No version 2 choice uses the test split or any NOAA data.** Epochs, logit adjustment, C and
+  temperature come from train / val / cal only.
+- **Scoring, once**: with `version: v2` every output goes to its own `*_v2` folder and overlap file
+  (`reefwatch.evaluation.versions`), so version 1 is never overwritten. Test split: same metrics
+  and bootstrap. NOAA: overlap check against version 2's train / val / cal images, cover agreement,
+  baselines, and the pair evaluation with every setting in `docs/TEST_PLAN.md` unchanged. H1-H4
+  are tested again and reported next to version 1.
+- Version 2's NOAA-pair results do not lead to a version 3 of the pair rule: a changed rule would
+  need pairs it has never seen.
+
+## 2026-12-26 — Stress test on the NOAA photos: how it is rendered
+
+The design is in `docs/TEST_PLAN.md` (*Synthetic stress test*), written before any run. Choices
+made while building it, none of them informed by a stress-test result:
+
+- **Photos are read again from NOAA's archive.** Only the 1024 px copies and the patches were
+  kept. Degrading those two separately would not give one consistent image (blur, noise and JPEG
+  act differently at the two scales), so each photo of a degraded visit is read once more at full
+  resolution (the file named in the photo log) and must reproduce its stored patches first.
+- **Degraded at half resolution.** The patches are 512 px crops stored at 256 px, so half
+  resolution is exactly the scale the classifier sees; degrading the full 20-megapixel photo would
+  cost four times as much for the same patches. Blur sizes keep their definition at 1024 px and
+  scale with the image; noise and JPEG act at half resolution.
+- **Speed, same results.** Water, light spectrum and exposure change each colour channel by a
+  fixed tone curve, now computed once on the 256 possible values and looked up (identical output,
+  tested). Strobe falloff encodes linear light through a 65,536-step table (at most 1 grey level
+  from the formula). Quality features are computed without UCIQE and UIQM, which the pair model
+  does not use; the other values are identical (tested) and now three times faster.
+  Registration reuses the keypoints of each earlier-visit photo (identical result, tested).
+- **Sensor noise model.** The shot-noise part now uses the heteroscedastic Gaussian approximation
+  of the Poisson distribution (Foi et al., IEEE Transactions on Image Processing, 2008), one
+  normal draw of variance `x * sigma^2 / 128 + sigma^2`, which has the same mean and variance as
+  before and is about ten times faster. No result had been computed with the Poisson version.
+- **The pair model scores degraded rows without seeing them.** `nested_loso(..., extra=...)`
+  scores extra rows with their own site's fold; the clean fits are unchanged (tested bit for bit).
+- **Storage and time.** The rendered patches take about 10 GB on Drive and can be deleted after
+  scoring. Rendering is the long step (hours of Colab CPU, resumable per visit); a one-visit
+  trial times it before the full run.
+
+## 2026-12-26 — Version 2: how it is built
+
+Choices made while writing the version 2 code, before tier M was fetched, trained on or scored:
+
+- **Its own data folders.** Version 2's manifests and split lists go to `data/manifests_v2` and
+  `data/splits_v2` (`--version v2`), not over version 1's. Version 1's files stay exactly as they
+  were scored, and the stress test, which uses version 1's classifier, keeps reading them.
+- **Version 1's test images are always kept.** The duplicate check links look-alike images in
+  chains, so a new training image within 8 bits of two different test images would join them into
+  one group and remove one of them, changing the scored test set. With `--version v2` the check
+  keeps every image of version 1's official test list (`data/splits/official_test.txt`) and still
+  removes every training look-alike of one. The splits step then compares both test sets with
+  version 1's hashes: the official one must match, and only the never-scored group set may be
+  re-frozen (`--refreeze group`). `test_eval` checks the same official hash before scoring.
+- **The seed ensemble is a run folder of its own** (`reefwatch.models.ensemble`): the members'
+  validation and calibration logits are averaged and calibrated with the same code as a single
+  run, and scoring averages the members' logits patch by patch (checked by a test to reproduce
+  the stored validation logits). The members must share the class list, training class counts,
+  sampler, split type, manifests, input size and architecture, and have different seeds.
+- **Settings file**: `configs/results_v2.yaml` is `configs/results.yaml` with only the version and
+  the two runs changed; a test checks that nothing else differs.
+- **Patches on the Colab disk**: the first export of version 2's patches is also saved on Drive
+  as one `.tar` file, since Colab clears its disk every session and reading one file per patch
+  from Drive is the slow part.

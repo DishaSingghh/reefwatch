@@ -79,3 +79,10 @@ def test_pair_features():
     assert p["d_lum_mean"] == pytest.approx(abs(q1["lum_mean"] - q2["lum_mean"]))
     assert p["min_log_lapvar"] == min(q1["log_lapvar"], q2["log_lapvar"])
     assert set(q1) <= {k.removeprefix("d_") for k in p}
+
+
+def test_quality_without_indices_keeps_the_other_values():
+    img = texture(seed=4)
+    full, short = quality_features(img), quality_features(img, indices=False)
+    assert set(full) - set(short) == {"uciqe", "uiqm"}
+    assert all(short[k] == full[k] for k in short)

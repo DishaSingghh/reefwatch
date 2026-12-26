@@ -12,10 +12,14 @@ neither trained the model nor chose its settings.
 
 Only images with ``status == "ok"`` in ``images.parquet`` get a split; the others keep an empty
 value. The test image lists are hashed into ``data/splits/TEST_HASH.txt``; once that file exists
-the script refuses to produce a different test set unless ``--force`` is given (record why in
-docs/DECISIONS.md).
+the script refuses to change a protocol's test set unless ``--refreeze <protocol>`` is given, which
+is only for a test set that was never scored (record why in docs/DECISIONS.md).
 
-Run:  python -m reefwatch.data.splits [--root DIR]
+A later version (``--version v2``) reads ``data/manifests_v2`` and writes ``data/splits_v2``, so
+version 1's lists stay as they are. Its test sets are checked against version 1's hashes too: the
+official test set, which version 1 was scored on, can never change.
+
+Run:  python -m reefwatch.data.splits [--root DIR] [--version v2 --refreeze group]
 """
 
 from __future__ import annotations
@@ -31,6 +35,7 @@ from omegaconf import OmegaConf
 from sklearn.model_selection import StratifiedGroupKFold
 
 from reefwatch.data.dedup import connected_groups
+from reefwatch.evaluation.versions import FIRST, versioned
 
 log = logging.getLogger(__name__)
 SPLITS = ["train", "val", "cal", "test"]
@@ -184,22 +189,37 @@ def class_counts(splits: pd.DataFrame, points: pd.DataFrame, protocol: str) -> p
     return table.reindex(columns=SPLITS, fill_value=0)
 
 
-def write_lists(splits: pd.DataFrame, out_dir: Path, force: bool = False) -> dict[str, str]:
+def read_hashes(hash_file: Path) -> dict[str, str]:
+    if not hash_file.exists():
+        return {}
+    return dict(line.split() for line in hash_file.read_text().splitlines() if line.strip())
+
+
+def write_lists(splits: pd.DataFrame, out_dir: Path, refreeze: tuple[str, ...] = (),
+                baseline: Path | None = None) -> dict[str, str]:  # fmt: skip
     """Write ``<protocol>_<split>.txt`` id lists and TEST_HASH.txt. Returns the test hashes.
 
-    Refuses (ValueError) to change an existing TEST_HASH.txt unless ``force``.
+    Each protocol's test set is frozen on its own: refuses (ValueError) to change a protocol's
+    stored hash unless that protocol is named in ``refreeze``. So adding training images (tier M)
+    can re-freeze the never-scored ``group`` test set while the scored ``official`` one must stay.
+    ``baseline``: an earlier version's TEST_HASH.txt, used for protocols this folder has no
+    hash for yet.
     """
     out_dir.mkdir(parents=True, exist_ok=True)
     hashes = {
         p: hash_ids(splits.loc[splits[f"split_{p}"] == "test", "image_uid"]) for p in PROTOCOLS
     }
-    text = "".join(f"{p} {h}\n" for p, h in hashes.items())
     hash_file = out_dir / "TEST_HASH.txt"
-    if hash_file.exists() and hash_file.read_text() != text and not force:
+    old = {**(read_hashes(baseline) if baseline else {}), **read_hashes(hash_file)}
+    changed = [p for p in PROTOCOLS if p in old and old[p] != hashes[p]]
+    blocked = [p for p in changed if p not in refreeze]
+    if blocked:
         raise ValueError(
-            f"{hash_file} exists and the new test sets differ. The test set is frozen; rerun with "
-            "--force only after recording the reason in docs/DECISIONS.md."
+            f"{hash_file}: the {', '.join(blocked)} test set would change. Test sets are frozen; "
+            "rerun with --refreeze <protocol> only for a test set that was never scored, after "
+            "recording the reason in docs/DECISIONS.md."
         )
+    text = "".join(f"{p} {h}\n" for p, h in hashes.items())
     for p in PROTOCOLS:
         for s in SPLITS:
             ids = sorted(splits.loc[splits[f"split_{p}"] == s, "image_uid"])
@@ -213,12 +233,23 @@ def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--config", default="configs/data.yaml")
     parser.add_argument("--root", default=None, help="data root, e.g. a Google Drive folder")
-    parser.add_argument("--force", action="store_true", help="allow a new test set")
+    parser.add_argument("--refreeze", nargs="*", default=[], choices=PROTOCOLS,
+                        help="protocols whose (never scored) test set may change")  # fmt: skip
+    parser.add_argument("--version", default=FIRST,
+                        help="v2 reads data/manifests_v2 and writes data/splits_v2")  # fmt: skip
     args = parser.parse_args(argv)
 
     cfg = OmegaConf.load(args.config)
     root = Path(args.root or cfg.paths.root)
-    man = root / cfg.paths.manifests
+    baseline = None
+    if args.version != FIRST:
+        if "official" in args.refreeze:
+            raise SystemExit("the official test set was scored by version 1; no later version "
+                             "may change it")  # fmt: skip
+        baseline = root / cfg.paths.splits / "TEST_HASH.txt"
+        if not baseline.exists():
+            raise SystemExit(f"{baseline} not found: version 1's frozen test sets are needed")
+    man = root / versioned(cfg.paths.manifests, args.version)
     img = pd.read_parquet(man / "images.parquet")
     points = pd.read_parquet(
         man / "points.parquet", columns=["source_id", "image_id", "class", "usable"]
@@ -228,7 +259,8 @@ def main(argv: list[str] | None = None) -> None:
     if problems:
         raise SystemExit("split checks failed: " + "; ".join(problems))
     splits.to_parquet(man / "splits.parquet", index=False)
-    hashes = write_lists(splits, root / cfg.paths.splits, args.force)
+    split_dir = root / versioned(cfg.paths.splits, args.version)
+    hashes = write_lists(splits, split_dir, tuple(args.refreeze), baseline)
     for p in PROTOCOLS:
         counts = splits[f"split_{p}"].value_counts().reindex(SPLITS, fill_value=0)
         table = class_counts(splits, points, p)
@@ -239,7 +271,7 @@ def main(argv: list[str] | None = None) -> None:
         if len(short):
             log.warning("%s: %d classes under 30 train or 10 test points:\n%s",
                         p, len(short), short.to_string())  # fmt: skip
-    log.info("wrote %s and id lists in %s", man / "splits.parquet", root / cfg.paths.splits)
+    log.info("wrote %s and id lists in %s", man / "splits.parquet", split_dir)
 
 
 if __name__ == "__main__":

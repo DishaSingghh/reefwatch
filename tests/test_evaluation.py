@@ -2,6 +2,7 @@
 
 import io
 import json
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -412,3 +413,13 @@ def test_noaa_results_end_to_end(tmp_path):
     json.dumps(res)  # results must be plain JSON
     files = noaa_figures(covers, pairs, res, tmp_path / "fig")
     assert all(f.exists() and f.stat().st_size > 10_000 for f in files)
+
+
+def test_versions_never_overwrite_v1():
+    from reefwatch.evaluation.versions import overlap_name, version_of, versioned
+
+    assert version_of(OmegaConf.create({})) == "v1"
+    assert version_of(OmegaConf.load("configs/results.yaml")) == "v1"
+    assert versioned("results/test_eval", "v1") == Path("results/test_eval")
+    assert versioned("results/test_eval", "v2") == Path("results/test_eval_v2")
+    assert overlap_name("v1") == "overlap.csv" and overlap_name("v2") == "overlap_v2.csv"

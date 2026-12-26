@@ -87,3 +87,48 @@ def test_pair_specs():
     assert all(s["a"]["family"] != s["b"]["family"] for s in null2)
     assert pair_specs("123/456", CFG) == specs  # deterministic
     assert stable_seed("a", 1) == stable_seed("a", 1) != stable_seed("a", 2)
+
+
+def test_tone_curves_match_the_per_pixel_formula():
+    """Water, light spectrum and exposure use a 256-value lookup: same result as every pixel."""
+    from reefwatch.perturb.formation import (
+        _to_lin,
+        _to_u8,
+        _water_curve,
+        channel_gain,
+        exposure,
+        strobe_falloff,
+    )
+
+    w = CFG["water"]["turbid"]
+    assert np.array_equal(water_slab(IMG, 0.7, w["beta_d"], w["beta_b"], w["b_inf"]),
+                          _water_curve(IMG, 0.7, w["beta_d"], w["beta_b"], w["b_inf"]))  # fmt: skip
+    gains = np.array([0.8, 1.0, 1.1], np.float32)
+    assert np.array_equal(channel_gain(IMG, 0.8, 1.1), _to_u8(_to_lin(IMG) * gains))
+    assert np.array_equal(exposure(IMG, 1.5), _to_u8(_to_lin(IMG) * np.float32(2**1.5)))
+    # Strobe falloff: a fine table instead of the formula, at most 1 grey level apart.
+    h, wd = IMG.shape[:2]
+    y, x = np.mgrid[0:h, 0:wd].astype(np.float32)
+    r2 = ((x - (wd - 1) / 2) ** 2 + (y - (h - 1) / 2) ** 2) / (((wd - 1) / 2) ** 2
+                                                               + ((h - 1) / 2) ** 2)  # fmt: skip
+    exact = _to_u8(_to_lin(IMG) * (1 - 0.4 * r2)[..., None])
+    assert np.abs(strobe_falloff(IMG, 0.6).astype(int) - exact).max() <= 1
+
+
+def test_survey_choices_are_shared_and_fixed():
+    from reefwatch.perturb.formation import survey_choices
+
+    a = survey_choices("visit 1", "exposure", 5)
+    assert a == survey_choices("visit 1", "exposure", 5)
+    signs = {survey_choices(f"v{k}", "exposure", 5)["sign"] for k in range(20)}
+    assert signs == {-1, 1}  # differs between visits
+    up, _, p_up = perturb(IMG, "exposure", 3, 7, CFG, choices={"sign": 1})
+    down, _, p_down = perturb(IMG, "exposure", 3, 7, CFG, choices={"sign": -1})
+    assert p_up["ev"] > 0 > p_down["ev"] and up.mean() > IMG.mean() > down.mean()
+    # The combined family keeps its other random values whether or not choices are given.
+    _, _, free = perturb(IMG, "combined", 2, 11, CFG)
+    _, _, fixed = perturb(IMG, "combined", 2, 11, CFG, choices={"water": "water_turbid",
+                                                                 "blur": "motion"})  # fmt: skip
+    assert [s["family"] for s in fixed["steps"]] == ["water_turbid", "illum_spectrum", "motion",
+                                                      "jpeg"]  # fmt: skip
+    assert free["steps"][1] == fixed["steps"][1]  # same light change, same seed stream

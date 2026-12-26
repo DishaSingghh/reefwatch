@@ -23,6 +23,8 @@ from pathlib import Path
 import pandas as pd
 from omegaconf import OmegaConf
 
+from reefwatch.evaluation.versions import FIRST, versioned
+
 log = logging.getLogger(__name__)
 
 
@@ -130,11 +132,12 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument(
         "--include-test", action="store_true", help="also export test patches (final run only)"
     )
+    parser.add_argument("--version", default=FIRST, help="v2 reads data/manifests_v2")
     args = parser.parse_args(argv)
 
     cfg = OmegaConf.load(args.config)
     root = Path(args.root or cfg.paths.root)
-    man = root / cfg.paths.manifests
+    man = root / versioned(cfg.paths.manifests, args.version)
     points = pd.read_parquet(man / "points.parquet")
     splits = pd.read_parquet(man / "splits.parquet")
     names = class_names(load_taxonomy(args.taxonomy))

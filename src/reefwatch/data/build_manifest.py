@@ -35,6 +35,7 @@ from reefwatch.data.dedup import close_pairs, find_duplicates, phash_to_uint64, 
 from reefwatch.data.fetch_patches import KEY, part_path, read_log
 from reefwatch.data.select_subset import point_classes
 from reefwatch.data.taxonomy import l2_target, load_condition_map, load_taxonomy, map_l1
+from reefwatch.evaluation.versions import FIRST, versioned
 
 log = logging.getLogger(__name__)
 LOG_FIELDS = ["source_id", "image_id", "width", "height", "phash", "n_patches"]
@@ -73,8 +74,12 @@ def image_table(
     fetch_log: pd.DataFrame,
     parts_dir: Path,
     threshold: int,
+    protected: set[str] | None = None,
 ) -> pd.DataFrame:
-    """One row per image with fetch fields, duplicate fields and the final ``status``."""
+    """One row per image with fetch fields, duplicate fields and the final ``status``.
+
+    ``protected``: image ids ("<source_id>/<image_id>") the duplicate check must keep (a later
+    version passes version 1's official test images)."""
     img = tier_images(subsets, pools)
     fl = fetch_log[[*KEY, "status", *LOG_FIELDS]].rename(columns={"status": "fetch_status"})
     img = img.merge(fl, on=KEY, how="left")
@@ -100,7 +105,15 @@ def image_table(
         index=img.index,
     )
     if has_part.any():
-        dup.loc[has_part] = find_duplicates(img[has_part], threshold)
+        prot = None
+        if protected is not None:
+            uid = (
+                img.loc[has_part, "source_id"].astype(str)
+                + "/"
+                + img.loc[has_part, "image_id"].astype(str)
+            )
+            prot = uid.isin(protected).to_numpy()
+        dup.loc[has_part] = find_duplicates(img[has_part], threshold, prot)
     img = pd.concat([img, dup], axis=1)
     img["dup_group"] = img["dup_group"].astype(int)
     img["dup_dist"] = img["dup_dist"].astype(int)
@@ -208,21 +221,39 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--tiers", nargs="+", default=["S", "test"])
     parser.add_argument("--threshold", type=int, default=None, help="pHash bits (default: config)")
     parser.add_argument("--workers", type=int, default=16, help="patch files read at once")
+    parser.add_argument("--version", default=FIRST,
+                        help="v2 writes data/manifests_v2; version 1's folder stays")  # fmt: skip
     args = parser.parse_args(argv)
 
     cfg = OmegaConf.load(args.config)
     root = Path(args.root or cfg.paths.root)
     interim = root / cfg.paths.interim
     parts_dir = root / cfg.coralnet.parts
-    out_dir = root / cfg.paths.manifests
+    out_dir = root / versioned(cfg.paths.manifests, args.version)
     out_dir.mkdir(parents=True, exist_ok=True)
     threshold = args.threshold if args.threshold is not None else cfg.dedup.phash_hamming_threshold
 
     subsets = {t: pd.read_parquet(interim / f"subset_{t}.parquet") for t in args.tiers}
     pools = {t: str(cfg.subset.tiers[t].pool) for t in args.tiers}
     fetch_log = read_log(root / cfg.coralnet.fetch_log)
-    img = image_table(subsets, pools, fetch_log, parts_dir, threshold)
+    protected = None
+    if args.version != FIRST:
+        # Version 1 was scored on these test images: the duplicate check must keep every one.
+        frozen = root / cfg.paths.splits / "official_test.txt"
+        if not frozen.exists():
+            raise SystemExit(f"{frozen} not found: version 1's official test list is needed")
+        protected = set(frozen.read_text().split())
+        log.info("%d official test images of version 1 are kept by the duplicate check",
+                 len(protected))  # fmt: skip
+    img = image_table(subsets, pools, fetch_log, parts_dir, threshold, protected)
     log.info("%d images; %d with patch files", len(img), int((img["patch_file"] != "").sum()))
+    if protected is not None:
+        uid = img["source_id"].astype(str) + "/" + img["image_id"].astype(str)
+        found = int((uid.isin(protected) & (img["status"] == "ok")).sum())
+        log.info("version 1 official test images usable again: %d of %d", found, len(protected))
+        if found != len(protected):
+            log.warning("some version 1 test images are not usable now: the official test set "
+                        "would change, and the splits step will refuse it")  # fmt: skip
 
     have = img[img["patch_file"] != ""]
     if len(have):

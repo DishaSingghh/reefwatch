@@ -9,6 +9,7 @@ from reefwatch.data.splits import (
     assign_splits,
     check_splits,
     class_counts,
+    read_hashes,
     source_groups,
     write_lists,
 )
@@ -104,9 +105,35 @@ def test_test_set_is_frozen(tmp_path):
     ).sum()
     write_lists(sp, tmp_path)  # same split again is fine
     other = assign_splits(img, pts, OmegaConf.merge(CFG, {"seed": 1}))
-    with pytest.raises(ValueError, match="frozen"):
+    is_test = (other["split_official"] == "test") == (sp["split_official"] == "test")
+    assert is_test.all()  # the official test set is the test pool, whatever the seed
+    with pytest.raises(ValueError, match="group test set would change"):
         write_lists(other, tmp_path)
-    write_lists(other, tmp_path, force=True)
+    write_lists(other, tmp_path, refreeze=("group",))  # never-scored group test may re-freeze
+    moved = other.copy()
+    moved.loc[moved.index[moved["split_official"] == "test"][0], "split_official"] = "train"
+    with pytest.raises(ValueError, match="official test set would change"):
+        write_lists(moved, tmp_path, refreeze=("group",))
+
+
+def test_later_version_is_checked_against_version_1(tmp_path):
+    img, pts = manifest()
+    sp = assign_splits(img, pts, CFG)
+    write_lists(sp, tmp_path / "v1")
+    base = tmp_path / "v1" / "TEST_HASH.txt"
+    other = assign_splits(img, pts, OmegaConf.merge(CFG, {"seed": 1}))
+    # A new folder has no hashes of its own: version 1's apply.
+    with pytest.raises(ValueError, match="group test set would change"):
+        write_lists(other, tmp_path / "v2", baseline=base)
+    assert not (tmp_path / "v2" / "TEST_HASH.txt").exists()
+    h = write_lists(other, tmp_path / "v2", refreeze=("group",), baseline=base)
+    assert (tmp_path / "v1" / "TEST_HASH.txt").read_text() == base.read_text()  # v1 untouched
+    write_lists(other, tmp_path / "v2", baseline=base)  # the re-frozen group hash now holds
+    moved = other.copy()
+    moved.loc[moved.index[moved["split_official"] == "test"][0], "split_official"] = "train"
+    with pytest.raises(ValueError, match="official test set would change"):
+        write_lists(moved, tmp_path / "v2", refreeze=("group",), baseline=base)
+    assert h["official"] == read_hashes(base)["official"]
 
 
 def test_class_counts_cover_all_splits():

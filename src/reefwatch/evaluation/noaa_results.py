@@ -38,6 +38,7 @@ from reefwatch.decision.baselines import (
     mcnemar_false_alarms,
     score_calls,
 )
+from reefwatch.evaluation.versions import overlap_name, version_of, versioned
 
 log = logging.getLogger(__name__)
 
@@ -186,9 +187,10 @@ def main(argv: list[str] | None = None) -> None:
     labels = pd.read_parquet(interim / ccfg.labels_file)
     points = pd.read_parquet(interim / ccfg.points_file)
     pred_dir = root / rcfg.noaa.predictions
-    ov = pd.read_csv(pred_dir / "overlap.csv")
+    version = version_of(rcfg)
+    ov = pd.read_csv(pred_dir / overlap_name(version))
     seen = set(ov.loc[ov["seen"].astype(bool), "Image_name"])
-    out = root / rcfg.noaa.out
+    out = root / versioned(rcfg.noaa.out, version)
     out.mkdir(parents=True, exist_ok=True)
     photo_log = root / pcfg.paths.log
     orientation = None
