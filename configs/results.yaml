@@ -1,5 +1,7 @@
 # Evaluation settings (reefwatch.evaluation.*). Fixed before any test-set or NOAA-pair result was
 # seen; a change after that needs an entry in docs/DECISIONS.md saying why.
+version: v1                # v1 = the tier S model, scored 2026-12-25/26. A later version writes to
+                           # <folder>_<version> (reefwatch.evaluation.versions), never over v1.
 runs:                      # relative to the data root
   main: results/convnext_s_official_seed0     # the classifier the claims are about
   baseline: results/dinov2_probe_s_official   # DINOv2 linear probe, for comparison

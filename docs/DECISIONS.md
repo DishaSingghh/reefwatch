@@ -323,3 +323,32 @@ seen. Settings live in `configs/results.yaml`.
   pair model and its conformal thresholds will be fitted with nested leave-one-site-out
   cross-fitting, so each site is scored by a model and thresholds fitted on the other sites only.
   No label rule is loosened to make more pairs.
+
+## 2026-12-26 — Version 2: the planned larger classifier, fixed before it is trained or scored
+
+Version 1 (tier S, one seed) was scored early on purpose (2026-12-25). Its results stay as
+recorded and are always reported next to version 2. Version 2 resumes the original plan:
+
+- **Data**: tier M (29,673 images from ReefNet's training pool, cap 4,000 points per class) is
+  added to tier S. The manifest, duplicate check (pHash at most 8 bits, across all tiers) and
+  splits are rebuilt. The official test set must not change: `reefwatch.data.splits` now freezes
+  each protocol's test set on its own and refuses any change to the official one. The group test
+  set, never scored, takes in tier M's images from its held-out sources and is re-frozen once
+  (`--refreeze group`); the new hash is recorded here when it exists.
+- **Classifier**: ConvNeXt-T with the version 1 recipe (`configs/train_convnext.yaml`) except up
+  to 15 epochs with early stopping on validation macro recall (patience 4), seeds 0, 1 and 2. The
+  ensemble averages the seeds' logits and is calibrated as one model on the calibration split
+  (prior correction, then temperature); the logit-adjustment strength is chosen on validation.
+  Out-of-distribution distances use seed 0's embeddings. If fewer than three seeds can be
+  trained, the ensemble is the seeds that finished, decided and recorded before any scoring.
+- **Comparison**: the DINOv2 linear probe refitted on the version 2 training split, C chosen on
+  validation, calibrated on the calibration split.
+- **No version 2 choice uses the test split or any NOAA data.** Epochs, logit adjustment, C and
+  temperature come from train / val / cal only.
+- **Scoring, once**: with `version: v2` every output goes to its own `*_v2` folder and overlap file
+  (`reefwatch.evaluation.versions`), so version 1 is never overwritten. Test split: same metrics
+  and bootstrap. NOAA: overlap check against version 2's train / val / cal images, cover agreement,
+  baselines, and the pair evaluation with every setting in `docs/TEST_PLAN.md` unchanged. H1-H4
+  are tested again and reported next to version 1.
+- Version 2's NOAA-pair results do not lead to a version 3 of the pair rule: a changed rule would
+  need pairs it has never seen.

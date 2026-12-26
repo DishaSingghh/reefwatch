@@ -180,6 +180,7 @@ def run_name(run: str | Path) -> str:
 
 def main(argv: list[str] | None = None) -> None:
     from reefwatch.evaluation.predict import Calibrator, load_predictor
+    from reefwatch.evaluation.versions import version_of, versioned
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", datefmt="%H:%M:%S")
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -197,7 +198,7 @@ def main(argv: list[str] | None = None) -> None:
     cfg = OmegaConf.load(args.config)
     rcfg = OmegaConf.load(args.results_config)
     root = Path(args.root or cfg.paths.root)
-    out = root / rcfg.test.out
+    out = root / versioned(rcfg.test.out, version_of(rcfg))
     result_file = out / "test_results.json"
     if result_file.exists() and not args.force:
         log.info("test set already scored; stored result (use --force to score again):")

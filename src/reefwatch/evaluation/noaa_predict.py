@@ -140,6 +140,7 @@ def ood_bank(table: pd.DataFrame, parts_dir: Path, predictor, cache: Path, n: in
 def main(argv: list[str] | None = None) -> None:
     from reefwatch.evaluation.predict import Calibrator, load_predictor
     from reefwatch.evaluation.test_eval import run_name
+    from reefwatch.evaluation.versions import overlap_name, version_of
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", datefmt="%H:%M:%S")
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -178,7 +179,7 @@ def main(argv: list[str] | None = None) -> None:
     tab = overlap.overlap_table(hashes, overlap.reefnet_images(root / cfg.paths.manifests),
                                 rcfg.test.protocol, int(rcfg.noaa.overlap_max_dist),
                                 overlap.reefnet_names(root / cfg.paths.reefnet_csv))  # fmt: skip
-    tab.to_csv(out_dir / "overlap.csv", index=False)
+    tab.to_csv(out_dir / overlap_name(version_of(rcfg)), index=False)
     log.info("overlap check: %s", json.dumps(overlap.summarise(tab)))
 
     runs = [Path(r) if Path(r).is_absolute() else root / r

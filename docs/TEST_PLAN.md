@@ -119,6 +119,11 @@ points; photos flagged by the overlap check. Every exclusion is counted in the o
 7. 2026-12-25, before any NOAA-pair result: the boosted comparison model uses no randomness
    with the fixed settings (no early stopping, all features), so its 5 seeds give identical
    models. It is fitted once; the result equals the 5-seed average (checked by a test).
+8. 2026-12-26, after version 1's results: the planned larger classifier is trained as version 2
+   (tier M added, 3 seeds; rules in `docs/DECISIONS.md`, 2026-12-26), with every choice made on
+   train / val / cal. The test split and the NOAA pairs are scored once more with it, every other
+   setting here unchanged, and both versions are reported. Version 1 stays the scored result of
+   deviation 2.
 
 ## What this project does not do
 

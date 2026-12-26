@@ -49,6 +49,7 @@ from reefwatch.change.pair_features import FEATURES, GROUPS, pair_table
 from reefwatch.change.pair_model import decisions_at, nested_loso
 from reefwatch.decision.baselines import significance, subtract
 from reefwatch.decision.conformal import LIKELY_CHANGE, NO_CLEAR_CHANGE, REVIEW
+from reefwatch.evaluation.versions import overlap_name, version_of, versioned
 
 log = logging.getLogger(__name__)
 TO_OUTPUT = {"CHANGE": LIKELY_CHANGE, "NO_CHANGE": NO_CLEAR_CHANGE, "": REVIEW}
@@ -346,7 +347,8 @@ def main(argv: list[str] | None = None) -> None:
     interim = root / dcfg.paths.interim
     pred_dir = root / rcfg.noaa.predictions
     pred = pd.read_parquet(pred_dir / f"{Path(rcfg.runs.main).name}.parquet")
-    ov = pd.read_csv(pred_dir / "overlap.csv")
+    version = version_of(rcfg)
+    ov = pd.read_csv(pred_dir / overlap_name(version))
     seen = set(ov.loc[ov["seen"].astype(bool), "Image_name"])
     quality = pd.read_parquet(interim / kcfg.noaa.quality_file)
     reg = pd.read_parquet(interim / kcfg.noaa.registration_file)
@@ -354,9 +356,10 @@ def main(argv: list[str] | None = None) -> None:
     labels = pd.read_parquet(interim / ccfg.labels_file)
     pairs, gate_info = pair_table(labels, pred, quality, reg, threshold, seen, cfg.gates)
 
-    res, ev, curve = evaluate(pairs, cfg, root / rcfg.test.out / "test_results.json")
+    test_out = root / versioned(rcfg.test.out, version)
+    res, ev, curve = evaluate(pairs, cfg, test_out / "test_results.json")
     res["gates"] = gate_info
-    out = root / cfg.out
+    out = root / versioned(cfg.out, version)
     out.mkdir(parents=True, exist_ok=True)
     ev.to_csv(out / "pairs.csv", index=False)
     (out / "pair_results.json").write_text(json.dumps(res, indent=1, default=float))
