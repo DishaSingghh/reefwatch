@@ -44,19 +44,26 @@ def make_model(kind: str, features: list[str], seed: int = 0):
     raise ValueError(f"unknown pair model {kind!r}")
 
 
-def fit_predict(kind: str, x_tr: np.ndarray, y_tr: np.ndarray, x_te: np.ndarray,
-                features: list[str], seeds=(0,)) -> np.ndarray:  # fmt: skip
-    """Change probability for ``x_te`` from a model fitted on (x_tr, y_tr). A training set
-    with one class only gives that class's share (no model can be fitted)."""
+def fit_model(kind: str, x_tr: np.ndarray, y_tr: np.ndarray, features: list[str], seeds=(0,)):
+    """A function giving the change probability of new rows, from a model fitted on (x_tr,
+    y_tr). A training set with one class only gives that class's share (no model can be
+    fitted)."""
     if len(np.unique(y_tr)) < 2:
-        return np.full(len(x_te), float(np.mean(y_tr)) if len(y_tr) else 0.5)
+        share = float(np.mean(y_tr)) if len(y_tr) else 0.5
+        return lambda x: np.full(len(x), share)
     if kind == "boosting":
         # Without early stopping or feature subsampling (the settings here) the boosted model
         # uses no randomness, so every seed gives the same model and their average is one fit.
         # tests/test_pair_model.py checks this stays true.
         seeds = tuple(seeds)[:1]
-    ps = [make_model(kind, features, s).fit(x_tr, y_tr).predict_proba(x_te)[:, 1] for s in seeds]
-    return np.mean(ps, axis=0)
+    models = [make_model(kind, features, s).fit(x_tr, y_tr) for s in seeds]
+    return lambda x: np.mean([m.predict_proba(x)[:, 1] for m in models], axis=0)
+
+
+def fit_predict(kind: str, x_tr: np.ndarray, y_tr: np.ndarray, x_te: np.ndarray,
+                features: list[str], seeds=(0,)) -> np.ndarray:  # fmt: skip
+    """Change probability for ``x_te`` from a model fitted on (x_tr, y_tr)."""
+    return fit_model(kind, x_tr, y_tr, features, seeds)(x_te)
 
 
 def loso_scores(x: np.ndarray, y: np.ndarray, sites: np.ndarray, kind: str,
@@ -69,23 +76,33 @@ def loso_scores(x: np.ndarray, y: np.ndarray, sites: np.ndarray, kind: str,
     return p
 
 
-def _one_site(x, y, sites, s, kind, features, seeds, alpha0, alpha1):
+def _one_site(x, y, sites, s, kind, features, seeds, alpha0, alpha1, x_extra=None):
     te = sites == s
     p_cal = loso_scores(x[~te], y[~te], sites[~te], kind, features, seeds)
     q = fit_mondrian(p_cal, y[~te], alpha0, alpha1)
-    p_te = fit_predict(kind, x[~te], y[~te], x[te], features, seeds)
-    return s, p_te, {"p_cal": p_cal, "y_cal": y[~te], "q": q}
+    model = fit_model(kind, x[~te], y[~te], features, seeds)
+    p_te = model(x[te]) if te.any() else np.empty(0)
+    p_extra = np.empty(0) if x_extra is None or not len(x_extra) else model(x_extra)
+    return s, p_te, {"p_cal": p_cal, "y_cal": y[~te], "q": q}, p_extra
 
 
 def nested_loso(pairs: pd.DataFrame, features: list[str], kind: str = "logistic",
                 alpha0: float = 0.05, alpha1: float = 0.20, seeds=(0,),
-                site_col: str = "site", n_jobs: int = 1) -> tuple[pd.DataFrame, dict]:  # fmt: skip
+                site_col: str = "site", n_jobs: int = 1,
+                extra: pd.DataFrame | None = None) -> tuple:  # fmt: skip
     """Held-out change probability and conformal decision for every row of ``pairs``.
 
     ``pairs`` holds only the pairs that get a model decision (labelled, gate passed), with
     ``y`` (1 = CHANGE). Returns (pairs with p_change and decision; per-site calibration scores
     so the decision can be recomputed at other alphas for the risk-coverage curve). Held-out
     sites are independent, so ``n_jobs`` > 1 runs them in parallel with identical results.
+
+    ``extra`` (optional, same feature columns and ``site_col``, no label needed): further rows
+    scored by the model and thresholds of their own site's fold, which were fitted on ``pairs``
+    only, so an extra row never influences any fit. Used by the stress test, where the extra
+    rows are degraded copies of the real pairs. With ``extra`` a third value is returned: the
+    extra rows with p_change and decision. A site that has extra rows but no row in ``pairs``
+    gets a fold fitted on all of ``pairs``.
     """
     from joblib import Parallel, delayed
 
@@ -95,19 +112,47 @@ def nested_loso(pairs: pd.DataFrame, features: list[str], kind: str = "logistic"
     p = np.empty(len(y))
     decision = np.empty(len(y), dtype=object)
     folds = {}
+    all_sites = np.unique(sites)
+    if extra is not None:
+        xe = extra[features].to_numpy(dtype=float)
+        se = extra[site_col].to_numpy()
+        all_sites = np.unique(np.concatenate([sites, se]).astype(object))
     runs = Parallel(n_jobs=n_jobs)(
-        delayed(_one_site)(x, y, sites, s, kind, features, seeds, alpha0, alpha1)
-        for s in np.unique(sites)
+        delayed(_one_site)(
+            x,
+            y,
+            sites,
+            s,
+            kind,
+            features,
+            seeds,
+            alpha0,
+            alpha1,
+            None if extra is None else xe[se == s],
+        )  # fmt: skip
+        for s in all_sites
     )
-    for s, p_te, fold in runs:
+    pe = np.full(0 if extra is None else len(extra), np.nan)
+    de = np.empty(len(pe), dtype=object)
+    for s, p_te, fold, p_ex in runs:
         te = sites == s
-        p[te] = p_te
-        decision[te] = decide(p_te, fold["q"])
-        folds[s] = fold
+        if te.any():
+            p[te] = p_te
+            decision[te] = decide(p_te, fold["q"])
+            folds[s] = fold
+        if extra is not None and len(p_ex):
+            m = se == s
+            pe[m] = p_ex
+            de[m] = decide(p_ex, fold["q"])
     out = pairs.copy()
     out["p_change"] = p
     out["decision"] = decision
-    return out, folds
+    if extra is None:
+        return out, folds
+    ex = extra.copy()
+    ex["p_change"] = pe
+    ex["decision"] = de
+    return out, folds, ex
 
 
 def decisions_at(scored: pd.DataFrame, folds: dict, alpha0: float, alpha1: float,

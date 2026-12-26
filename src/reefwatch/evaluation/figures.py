@@ -14,6 +14,7 @@ import pandas as pd
 
 TEXT, TEXT_2, GRID, SURFACE = "#191919", "#666666", "#e6e6e6", "#ffffff"
 BLUE, ORANGE, NEUTRAL = "#257de0", "#f47230", "#b8b8b8"
+AQUA = "#00b894"  # third slot of the same categorical palette
 METHOD_NAMES = {"subtract_count": "Count, then subtract", "subtract_prob": "Average, then subtract",
                 "significance": "Expert rule on model"}  # fmt: skip
 
@@ -207,3 +208,73 @@ def pair_figures(res: dict, out: Path) -> list[Path]:
     calls = {"calls": {m: _calls_from_counts(res["methods"][m]["counts"]) for m in PAIR_NAMES}}
     return [risk_coverage_plot(res, out / "risk_coverage.png"),
             change_calls(calls, out / "pair_calls.png", PAIR_NAMES)]  # fmt: skip
+
+
+STRESS_METHODS = {"P": ("P ReefWatch", BLUE, "o"), "B0": ("B0 plain subtraction", ORANGE, "s"),
+                  "B2": ("B2 significance test", AQUA, "D")}  # fmt: skip
+FAMILY_NAMES = {"water_clear": "clear water", "water_turbid": "turbid water",
+                "illum_spectrum": "light colour", "exposure": "exposure",
+                "strobe_falloff": "uneven light", "defocus": "defocus blur",
+                "motion": "motion blur", "noise": "sensor noise", "jpeg": "JPEG compression",
+                "combined": "combined"}  # fmt: skip
+STRESS_METRICS = {
+    "false_change_rate": ("False alarms on stable pairs (%)", "stress_false_alarms.png"),
+    "recall": ("Changes caught (%)", "stress_changes_caught.png"),
+    "coverage": ("Pairs answered (%), the rest sent to review", "stress_answered.png"),
+}
+
+
+def stress_plot(res: dict, families: list[str], metric: str, path: Path) -> Path:
+    """Small multiples, one panel per degradation family: ``metric`` on the real pairs against
+    the degradation level (0 = not degraded), one line per method. Synthetic, labelled so."""
+    import matplotlib.pyplot as plt
+
+    rates = pd.DataFrame([{"family": r["family"], "level": r["level"], "method": r["method"],
+                           "value": 100 * r[metric]["value"],
+                           "lo": 100 * r[metric]["ci95"][0], "hi": 100 * r[metric]["ci95"][1]}
+                          for r in res["rates"] if r["kind"] == "real"])  # fmt: skip
+    base = rates[rates["level"] == 0]
+    ncol = 5
+    nrow = int(np.ceil(len(families) / ncol))
+    fig, axes = plt.subplots(nrow, ncol, figsize=(2.3 * ncol, 2.2 * nrow + 0.8), dpi=200,
+                             sharex=True, sharey=True)  # fmt: skip
+    axes = np.atleast_1d(axes).ravel()
+    for ax, fam in zip(axes, families, strict=False):
+        _style(ax)
+        sub = pd.concat([base, rates[rates["family"] == fam]])
+        for m, (label, colour, marker) in STRESS_METHODS.items():
+            d = sub[sub["method"] == m].sort_values("level")
+            if d.empty:
+                continue
+            ax.fill_between(d["level"], d["lo"], d["hi"], color=colour, alpha=0.12, linewidth=0)
+            ax.plot(d["level"], d["value"], color=colour, linewidth=2, marker=marker,
+                    markersize=4, label=label)  # fmt: skip
+        ax.set_title(FAMILY_NAMES.get(fam, fam), color=TEXT, fontsize=9, loc="left")
+        ax.set_xticks(sorted(set(rates["level"])))
+        ax.set_ylim(-2, 102)
+    for ax in axes[len(families) :]:
+        ax.set_visible(False)
+    for ax in axes[::ncol]:
+        ax.set_ylabel(STRESS_METRICS[metric][0], color=TEXT, fontsize=8)
+    for ax in axes[-ncol:]:
+        ax.set_xlabel("Degradation level", color=TEXT, fontsize=8)
+    handles, labels = axes[0].get_legend_handles_labels()
+    leg = fig.legend(handles, labels, loc="upper left", ncol=3, frameon=False, fontsize=8,
+                     bbox_to_anchor=(0.01, 0.995))  # fmt: skip
+    for t in leg.get_texts():
+        t.set_color(TEXT)
+    fig.suptitle("Synthetic stress test: later survey degraded, real NOAA pairs (95% intervals)",
+                 x=0.01, y=0.945, ha="left", color=TEXT_2, fontsize=8)  # fmt: skip
+    fig.tight_layout(rect=(0, 0, 1, 0.93))
+    fig.savefig(path, facecolor=SURFACE)
+    plt.close(fig)
+    return path
+
+
+def stress_figures(res: dict, families: list[str], out: Path) -> list[Path]:
+    import matplotlib
+
+    matplotlib.use("Agg")
+    out.mkdir(parents=True, exist_ok=True)
+    return [stress_plot(res, families, m, out / name)
+            for m, (_, name) in STRESS_METRICS.items()]  # fmt: skip

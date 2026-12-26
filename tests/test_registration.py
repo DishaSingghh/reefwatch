@@ -56,3 +56,15 @@ def test_threshold_rejects_95_percent_of_negatives():
     neg = np.linspace(0, 0.2, 101)
     t = inlier_ratio_threshold(neg)
     assert (neg > t).mean() <= 0.05
+
+
+def test_register_from_cached_keypoints_is_identical():
+    from reefwatch.comparability.registration import keypoints, register, register_keypoints
+
+    a = texture(300, 400, seed=3)
+    b = np.roll(a, 9, axis=1)
+    r1 = register(a, b)
+    r2 = register_keypoints(keypoints(a), keypoints(b))
+    assert {k: r1[k] for k in ("n_matches", "n_inliers", "status")} == {
+        k: r2[k] for k in ("n_matches", "n_inliers", "status")
+    }

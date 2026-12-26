@@ -123,18 +123,29 @@ def _uiconm(x: np.ndarray, block: int) -> float:
     return float(-(ratio * np.log(ratio)).sum() / len(blocks))
 
 
+_LIN = srgb_to_linear(np.arange(256) / 255.0)  # linear light of each 8-bit value
+
+
+def _clipped(img: np.ndarray) -> np.ndarray:
+    """True where any channel is 0 or 255."""
+    m = (img == 0) | (img == 255)
+    return m[..., 0] | m[..., 1] | m[..., 2]
+
+
 def quality_features(rgb: np.ndarray, long_side: int = 1024, dark_window: int = 15,
-                     uiqm_block: int = 10) -> dict[str, float]:  # fmt: skip
-    """All quality features of one RGB uint8 image (H x W x 3)."""
+                     uiqm_block: int = 10, indices: bool = True) -> dict[str, float]:  # fmt: skip
+    """All quality features of one RGB uint8 image (H x W x 3). ``indices=False`` leaves out
+    the two published indices (UCIQE, UIQM), which the pair model does not use and which take
+    most of the time; the other values are unchanged."""
     img = resize_long_side(rgb, long_side)
     gray = cv2.cvtColor(img, cv2.COLOR_RGB2GRAY)
-    lin = srgb_to_linear(img / 255.0)
+    lin = _LIN[img]  # = srgb_to_linear(img / 255.0), looked up
     lab = _lab(img)
     a, b = float(lab[..., 1].mean()), float(lab[..., 2].mean())
-    gb_min = img[..., 1:].min(axis=2)
+    gb_min = np.minimum(img[..., 1], img[..., 2])
     dark = cv2.erode(gb_min, np.ones((dark_window, dark_window), np.uint8))  # local minimum
     g_mean = float(lin[..., 1].mean())
-    return {
+    out = {
         "log_lapvar": float(np.log(cv2.Laplacian(gray, cv2.CV_64F).var() + EPS)),
         "r_rg": float(lin[..., 0].mean() / (g_mean + EPS)),
         "r_bg": float(lin[..., 2].mean() / (g_mean + EPS)),
@@ -142,11 +153,12 @@ def quality_features(rgb: np.ndarray, long_side: int = 1024, dark_window: int = 
         "lab_b": b,
         "cast_lab": float(np.hypot(a, b)),
         "lum_mean": float(gray.mean() / 255.0),
-        "clip_frac": float(((img == 0) | (img == 255)).any(axis=2).mean()),
+        "clip_frac": float(_clipped(img).mean()),
         "haze_gb": float(dark.mean() / 255.0),
-        "uciqe": uciqe(img),
-        "uiqm": uiqm(img, uiqm_block),
     }
+    if indices:
+        out |= {"uciqe": uciqe(img), "uiqm": uiqm(img, uiqm_block)}
+    return out
 
 
 def pair_features(q1: dict[str, float], q2: dict[str, float]) -> dict[str, float]:

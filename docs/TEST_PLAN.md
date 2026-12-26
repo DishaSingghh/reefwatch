@@ -96,6 +96,59 @@ points; photos flagged by the overlap check. Every exclusion is counted in the o
 - On the synthetic stress test (reported separately, labelled synthetic), plain subtraction gets
   worse as the degradation gets stronger; P degrades less or abstains.
 
+## Synthetic stress test (added 2026-12-26, before any stress-test output)
+
+The question: if the repeat survey of a site is photographed in worse conditions, does plain
+subtraction report change that is not there, and does P protect against that better than B0 and
+B2? Synthetic, so reported apart from H1 to H4 and labelled as such.
+
+- **Pairs**: the pairs of the final evaluation (`results/pair_eval/pairs.csv`). In each condition
+  every photo of the later visit is degraded; the earlier visit stays as stored. The reef in the
+  photos does not change, so the experts' label still holds. **Null pairs**: (later visit
+  rendered without degradation, the same visit degraded), where the true change is zero.
+- **Conditions** (`configs/stress.yaml`): level 0 (rendered, not degraded) and 10 families at
+  levels 1, 3 and 5: clear water, turbid water, light spectrum, exposure, strobe falloff, defocus,
+  motion blur, sensor noise, JPEG and combined. Viewpoint is left out: NOAA's repeat photos are
+  not taken from the same spot (no real pair registers), so a shifted frame changes nothing the
+  system relies on and would only move the expert points off their labels. B-null-2 pairs are
+  left out: the real pairs already pair two different sets of photos.
+- **Rendering**: each photo is read again at full resolution from NOAA's archive and must give
+  back its stored patches (mean difference at most 1 grey level; otherwise it is left out and
+  counted). It is shrunk to half resolution (the scale of the stored patches), degraded once per
+  condition as a whole photo, and the patches (256 px, JPEG 90) and the 1024 px copy (JPEG 90)
+  are cut from that one image. Random values of a single shot (motion direction, noise) are drawn
+  per photo, those of a survey (exposure direction; water and blur type of the combined family)
+  once per visit, with seeds from SHA-256 of the names.
+- **Colour calibration** (before rendering, no labels): levels 1, 3 and 5 of clear water, turbid
+  water and light spectrum move a visit's colour (median ln r_rg and ln r_bg of its photos) as
+  far as the 60th, 80th and 95th percentile of how far real NOAA visit colours lie from the
+  typical visit (`reefwatch.perturb.calibration`). The other families keep their configured
+  levels. For every condition the share of real pairs with a smaller quality gap (cast, haze,
+  sharpness, light, clipping) is reported, so levels beyond anything real are visible.
+- **Scoring**: the locked classifier (deviation 2), exactly as for the NOAA predictions. Quality
+  features and registration (against the earlier visit's photo of the same quadrat) are computed
+  again on the degraded copy.
+- **Methods**: B0, B1, B2, P, A1 and A4 as fixed above. For P, A1 and A4 each held-out site uses
+  the pair model and conformal thresholds of the final evaluation, fitted on the other sites'
+  real, undegraded pairs: the pair model never sees a degraded pair. The hard gates keep the final
+  evaluation's thresholds. Null pairs get B0, B1 and B2 only, because P's registration and
+  change-size features have no meaning for a set of photos paired with itself.
+- **Metrics**, per condition: false-change rate on the stable pairs (LIKELY_CHANGE / stable
+  pairs; REVIEW is not an alarm), changes caught on the changed pairs, wrong-way calls and
+  coverage; on null pairs, the false-change rate and the fake cover change in pp. 95% intervals
+  from the final evaluation's 2,000 site resamples.
+- **Hypotheses** (own Holm correction, family-wise alpha 0.05), pooled over the 30 degraded
+  conditions: **S1** (the synthetic part of H1, deviation 5): P's false-change rate on stable
+  pairs is lower than B0's. **S2** (added after version 1's results, where B2 was the best method
+  on clean pairs): the same against B2. One-sided p = share of site resamples where the
+  difference is not above 0. Recall and coverage are reported next to both, because abstaining
+  always lowers false alarms.
+- **Checks**, printed before any result: the level-0 render must reproduce the stored hard-coral
+  cover of every degraded visit within 1 pp, and P as refitted here must give the final
+  evaluation's probabilities on the clean pairs. If either fails, no stress result is reported
+  until the cause is fixed, and the fix may not depend on stress results.
+- Run once per classifier version, into `results/stress` (version 1) and `results/stress_v2`.
+
 ## Deviations from the original guide
 
 1. Real pairs come from NOAA permanent sites, not Moorea (MLC); H4 compares the two classifiers on
@@ -124,6 +177,10 @@ points; photos flagged by the overlap check. Every exclusion is counted in the o
    train / val / cal. The test split and the NOAA pairs are scored once more with it, every other
    setting here unchanged, and both versions are reported. Version 1 stays the scored result of
    deviation 2.
+9. 2026-12-26, before any stress-test output: the stress test's design is written down in its
+   own section (*Synthetic stress test*). The original guide degraded single photos (B-null and
+   B-null-2 pairs of one image); on NOAA the visit is the unit, so whole visits are degraded and
+   the real pairs provide the labels.
 
 ## What this project does not do
 

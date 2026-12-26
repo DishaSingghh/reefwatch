@@ -1,0 +1,29 @@
+# Synthetic stress test on the real NOAA pairs (reefwatch.perturb.noaa_stress,
+# reefwatch.evaluation.stress_eval). Every value is fixed in docs/TEST_PLAN.md
+# ("Synthetic stress test") before any stress-test output exists.
+
+# All families of configs/perturb.yaml except viewpoint (see the test plan), levels 1, 3 and 5.
+families: [water_clear, water_turbid, illum_spectrum, exposure, strobe_falloff, defocus, motion,
+           noise, jpeg, combined]
+levels: [1, 3, 5]
+base_seed: 0
+
+scale: 0.5            # photos are degraded at half resolution: the scale of the stored patches
+                      # (512 px crops at full resolution, stored at 256 px)
+check_max_diff: 1.0   # a re-read photo must give its stored patches back within this mean
+                      # grey-level difference, or it is left out (and counted)
+
+calibration:          # colour families only, no labels used (reefwatch.perturb.calibration)
+  quantiles: [0.60, 0.80, 0.95]   # levels 1, 3, 5: percentiles of the real survey colour spread
+  min_photos: 10                  # visits with fewer photos are left out of the real spread
+  max_dz_m: 30                    # largest extra water searched for the water families
+
+paths:
+  work: data/interim/stress       # calibration.json, rendered patches, quality, registration
+  out: results/stress             # versioned like the other results (results/stress_v2, ...)
+
+methods: [B0, B1, B2, P, A1, A4]  # on real pairs with the later visit degraded
+null_methods: [B0, B1, B2]        # on (later visit, its degraded copy): true change is zero
+level0_max_cover_diff_pp: 1.0     # check: the undegraded render must reproduce the stored cover
+bootstrap: 2000                   # site resamples, same seed as the final evaluation
+seed: 0

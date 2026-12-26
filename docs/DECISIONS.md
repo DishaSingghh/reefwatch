@@ -352,3 +352,32 @@ recorded and are always reported next to version 2. Version 2 resumes the origin
   are tested again and reported next to version 1.
 - Version 2's NOAA-pair results do not lead to a version 3 of the pair rule: a changed rule would
   need pairs it has never seen.
+
+## 2026-12-26 — Stress test on the NOAA photos: how it is rendered
+
+The design is in `docs/TEST_PLAN.md` (*Synthetic stress test*), written before any run. Choices
+made while building it, none of them informed by a stress-test result:
+
+- **Photos are read again from NOAA's archive.** Only the 1024 px copies and the patches were
+  kept. Degrading those two separately would not give one consistent image (blur, noise and JPEG
+  act differently at the two scales), so each photo of a degraded visit is read once more at full
+  resolution (the file named in the photo log) and must reproduce its stored patches first.
+- **Degraded at half resolution.** The patches are 512 px crops stored at 256 px, so half
+  resolution is exactly the scale the classifier sees; degrading the full 20-megapixel photo would
+  cost four times as much for the same patches. Blur sizes keep their definition at 1024 px and
+  scale with the image; noise and JPEG act at half resolution.
+- **Speed, same results.** Water, light spectrum and exposure change each colour channel by a
+  fixed tone curve, now computed once on the 256 possible values and looked up (identical output,
+  tested). Strobe falloff encodes linear light through a 65,536-step table (at most 1 grey level
+  from the formula). Quality features are computed without UCIQE and UIQM, which the pair model
+  does not use; the other values are identical (tested) and now three times faster.
+  Registration reuses the keypoints of each earlier-visit photo (identical result, tested).
+- **Sensor noise model.** The shot-noise part now uses the heteroscedastic Gaussian approximation
+  of the Poisson distribution (Foi et al., IEEE Transactions on Image Processing, 2008), one
+  normal draw of variance `x * sigma^2 / 128 + sigma^2`, which has the same mean and variance as
+  before and is about ten times faster. No result had been computed with the Poisson version.
+- **The pair model scores degraded rows without seeing them.** `nested_loso(..., extra=...)`
+  scores extra rows with their own site's fold; the clean fits are unchanged (tested bit for bit).
+- **Storage and time.** The rendered patches take about 10 GB on Drive and can be deleted after
+  scoring. Rendering is the long step (hours of Colab CPU, resumable per visit); a one-visit
+  trial times it before the full run.
