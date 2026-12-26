@@ -2,7 +2,7 @@
 
 Comparability-aware, abstaining change alerts for repeat coral-reef photo-surveys.
 
-Given two photo-surveys of the same quadrat, ReefWatch returns one of:
+Given two photo-surveys of the same reef site, ReefWatch returns one of:
 
 | Output | Meaning |
 |---|---|
@@ -22,8 +22,8 @@ alerts compared with naively subtracting two cover estimates?
 | Patch classifier (ConvNeXt-T on ReefNet patches, calibrated) | trained; DINOv2 linear probe as baseline |
 | Real repeat surveys (NOAA permanent sites, 2012-2025) | expert change labels and photos ready |
 | Evaluation (frozen test set, NOAA cover, no-learning baselines) | done, see [Results](#results) |
-| Comparability-aware pair model and abstaining decision rule | code ready (nested leave-one-site-out, conformal), results pending |
-| Demo app and report | last |
+| Comparability-aware pair model and abstaining decision rule | evaluated: no gain over a significance test on real pairs ([Results](#results)) |
+| Synthetic stress test, demo app, report | next |
 
 Evaluation rules are written down in [`docs/DECISIONS.md`](docs/DECISIONS.md) and the locked
 [`docs/TEST_PLAN.md`](docs/TEST_PLAN.md) before results are produced. The Colab notebooks in `notebooks/` run each step on Google Drive data, in order.
@@ -84,14 +84,55 @@ with enough photos and expert points; labels from the experts' own points):
 | Average probabilities, then subtract | 33 | 0 | 3 |
 | Expert significance rule on model points | 33 | 0 | 2 |
 
-The pair model with its conformal REVIEW rule is next; its settings and tests are fixed in the
-test plan.
+### Change alerts: ReefWatch against the baselines (final run, once)
+
+All methods on the same 81 site pairs (41 changed, 40 stable, 70 sites). Every pair was scored by
+nested leave-one-site-out, so neither the pair model nor the conformal thresholds that judged a
+pair had seen its site. Brackets: 95% intervals from 2,000 resamples of sites.
+
+| Method | False alarms on stable pairs | Changes caught | Pairs answered |
+|---|---|---|---|
+| B0 plain subtraction (counted cover, abs change >= 10 pp) | 7.5% [0, 16] | 85.4% [74, 95] | 100% |
+| B1 hard photo gates, then B0 | 7.5% [0, 16] | 82.9% [71, 94] | 98.8% |
+| **B2 significance test on the model's cover** | **5.0% [0, 12]** | **80.5% [68, 93]** | 100% |
+| P ReefWatch: gates, pair model, conformal REVIEW | 5.0% [0, 12] | 51.2% [36, 67] | 84.0% |
+| P with gradient boosting | 5.0% [0, 12] | 19.5% [8, 32] | 66.7% |
+| A1: P without photo-quality features | 5.0% [0, 12] | 56.1% [40, 72] | 85.2% |
+| A2: P without registration features | 5.0% [0, 12] | 41.5% [26, 57] | 81.5% |
+| A3: P without model-uncertainty features | 5.0% [0, 13] | 51.2% [36, 68] | 82.7% |
+| A4: P's pair model with a plain 0.5 threshold | 10.0% [2, 21] | 82.9% [71, 93] | 98.8% |
+
+Hypotheses from the test plan, Holm-corrected: H1 (P raises fewer false alarms than B0) p = 0.50,
+H2 (P's recall within 10 points of B0's) p = 0.64 and H3 (P's REVIEW beats ranking by confidence)
+p = 0.998 are **not supported**; H4 (ConvNeXt-T beats the probe) p < 0.001 is supported.
+
+What this shows:
+
+- **On real survey pairs, the learned abstaining rule did not improve on a plain significance
+  test on the model's cover.** B2 had the fewest false alarms while answering every pair.
+- NOAA photos are standardised surveys with few comparability problems, and registration carried
+  no signal (next section). With about 80 pairs to learn from, the extra features mostly added
+  noise.
+- A 5% false-change guarantee with about 40 stable calibration pairs sets a high bar for a change
+  call: P matched B2's false-alarm rate at a large cost in changes caught.
+- Whether comparability signals help when photos are degraded is the next test (synthetic stress
+  test on the NOAA photos).
+
+### Repeat photos at NOAA permanent sites are not co-located
+
+Photos with the same transect replicate and photo number at consecutive visits (1,440 pairs) were
+registered (ORB features, MAGSAC homography) and compared with photos of different quadrats from
+the same visit (1,610 pairs). They aligned no better: median 5 matched points, and 4% passed the
+threshold that rejects 95% of the different-quadrat pairs. By eye, even the best-matched pairs show
+different colonies: divers re-lay the transect tape each visit, and a photo of about 1 m² does not
+land on the same patch years later. So change is compared per visit (about 30 photos of the same
+habitat), never photo by photo.
 
 ### Reproduce
 
 No data is committed; the steps run on Google Drive data with the Colab notebooks in
-`notebooks/`, in order (04 to 09). The test table is notebook 08 section 3; the NOAA tables are
-sections 1 and 2.
+`notebooks/`, in order (04 to 09). The test table is notebook 08 section 3; the NOAA cover tables are
+sections 1 and 2; the pair results are notebook 09.
 
 ```bash
 python -m reefwatch.evaluation.test_eval --root "$ROOT" --patches /content/test_patches
