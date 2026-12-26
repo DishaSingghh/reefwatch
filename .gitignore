@@ -8,6 +8,11 @@ data/splits/*
 !data/splits/TEST_HASH.txt
 !data/splits/official_*.txt
 !data/splits/group_*.txt
+!data/splits_v2/
+data/splits_v2/*
+!data/splits_v2/TEST_HASH.txt
+!data/splits_v2/official_*.txt
+!data/splits_v2/group_*.txt
 
 # Model weights, run outputs, tracking
 *.pt

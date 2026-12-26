@@ -381,3 +381,28 @@ made while building it, none of them informed by a stress-test result:
 - **Storage and time.** The rendered patches take about 10 GB on Drive and can be deleted after
   scoring. Rendering is the long step (hours of Colab CPU, resumable per visit); a one-visit
   trial times it before the full run.
+
+## 2026-12-26 — Version 2: how it is built
+
+Choices made while writing the version 2 code, before tier M was fetched, trained on or scored:
+
+- **Its own data folders.** Version 2's manifests and split lists go to `data/manifests_v2` and
+  `data/splits_v2` (`--version v2`), not over version 1's. Version 1's files stay exactly as they
+  were scored, and the stress test, which uses version 1's classifier, keeps reading them.
+- **Version 1's test images are always kept.** The duplicate check links look-alike images in
+  chains, so a new training image within 8 bits of two different test images would join them into
+  one group and remove one of them, changing the scored test set. With `--version v2` the check
+  keeps every image of version 1's official test list (`data/splits/official_test.txt`) and still
+  removes every training look-alike of one. The splits step then compares both test sets with
+  version 1's hashes: the official one must match, and only the never-scored group set may be
+  re-frozen (`--refreeze group`). `test_eval` checks the same official hash before scoring.
+- **The seed ensemble is a run folder of its own** (`reefwatch.models.ensemble`): the members'
+  validation and calibration logits are averaged and calibrated with the same code as a single
+  run, and scoring averages the members' logits patch by patch (checked by a test to reproduce
+  the stored validation logits). The members must share the class list, training class counts,
+  sampler, split type, manifests, input size and architecture, and have different seeds.
+- **Settings file**: `configs/results_v2.yaml` is `configs/results.yaml` with only the version and
+  the two runs changed; a test checks that nothing else differs.
+- **Patches on the Colab disk**: the first export of version 2's patches is also saved on Drive
+  as one `.tar` file, since Colab clears its disk every session and reading one file per patch
+  from Drive is the slow part.

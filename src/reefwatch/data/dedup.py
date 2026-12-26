@@ -12,6 +12,10 @@ How:
 2. Linked images form groups (connected components, so A~B and B~C puts A, B, C together).
 3. Each group keeps one image. Test-pool images come first, so a training copy of a test image is
    the one removed; then the image with the most patches; then the name, for a fixed order.
+4. Optionally some images are ``protected``: always kept, and first in their group. A later
+   version protects the test images version 1 was scored on, so adding training images can
+   never remove one of them (by linking two of them through a new look-alike); every training
+   image linked to one is still removed.
 """
 
 from __future__ import annotations
@@ -76,11 +80,13 @@ def connected_groups(n: int, i: np.ndarray, j: np.ndarray) -> np.ndarray:
     return np.array([find(x) for x in range(n)])
 
 
-def find_duplicates(images: pd.DataFrame, threshold: int) -> pd.DataFrame:
+def find_duplicates(images: pd.DataFrame, threshold: int,
+                    protected: np.ndarray | None = None) -> pd.DataFrame:  # fmt: skip
     """Mark duplicates among ``images``.
 
     ``images`` needs CoralNet_source, Image_name, source_id, image_id, phash, pool ("train" or
-    "test") and n_patches. Returns a frame aligned to ``images`` (same index) with:
+    "test") and n_patches. ``protected``: optional boolean array (aligned to ``images``) of
+    images that are always kept. Returns a frame aligned to ``images`` (same index) with:
 
     - ``dup_group``: id shared by look-alike images, -1 for images with no look-alike;
     - ``dup_keep``: False for the images to drop;
@@ -108,18 +114,20 @@ def find_duplicates(images: pd.DataFrame, threshold: int) -> pd.DataFrame:
             if min_dist[x] < 0 or d < min_dist[x]:
                 min_dist[x] = d
 
-    # Order inside a group: test first, more patches first, then by name.
+    keep_always = np.zeros(n, bool) if protected is None else np.asarray(protected, bool)
+    # Order inside a group: protected first, test next, more patches first, then by name.
     order = df.assign(
+        _prot=(~keep_always).astype(int),
         _test=(df["pool"].str.lower() != "test").astype(int),
         _np=-pd.to_numeric(df["n_patches"], errors="coerce").fillna(0),
         _g=group,
-    ).sort_values(["_g", "_test", "_np", *KEY])
+    ).sort_values(["_g", "_prot", "_test", "_np", *KEY])
     first = order.groupby("_g").head(1)
     keeper = pd.Series(first.index, index=first["_g"])
     size = pd.Series(group).map(pd.Series(group).value_counts())
 
     keep_idx = keeper.reindex(group).to_numpy()
-    dup_keep = keep_idx == np.arange(n)
+    dup_keep = (keep_idx == np.arange(n)) | keep_always
     names = df["CoralNet_source"].astype(str) + "/" + df["Image_name"].astype(str)
     dup_of = np.where(dup_keep, "", names.to_numpy()[keep_idx])
     cn_image = (df["source_id"].astype(str) + "/" + df["image_id"].astype(str)).to_numpy()

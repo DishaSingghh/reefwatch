@@ -87,3 +87,27 @@ def test_threshold_table():
     table = threshold_table(hashes, max_dist=4)
     assert table["pairs_at_distance"].tolist() == [0, 0, 1, 0, 1]
     assert table["images_dropped"].tolist() == [0, 0, 1, 1, 2]
+
+
+def test_protected_images_are_always_kept():
+    # Two test images 4 bits apart (not linked at threshold 2) and a training image 2 bits from
+    # each: the chain puts all three in one group, so normally one test image would be removed.
+    df = pd.DataFrame(
+        {
+            "CoralNet_source": ["T", "T", "M"],
+            "Image_name": ["t1.png", "t2.png", "m1.png"],
+            "source_id": [1, 1, 2],
+            "image_id": [1, 2, 3],
+            "phash": ["0000000000000000", "000000000000000f", "0000000000000003"],
+            "pool": ["test", "test", "train"],
+            "n_patches": [10, 10, 99],
+        }
+    )
+    plain = find_duplicates(df, threshold=2)
+    assert plain["dup_keep"].tolist() == [True, False, False]
+    kept = find_duplicates(df, threshold=2, protected=np.array([True, True, False]))
+    assert kept["dup_keep"].tolist() == [True, True, False]  # the training look-alike still goes
+    assert kept.loc[2, "dup_of"] == "T/t1.png" and kept.loc[1, "dup_of"] == ""
+    # Without protected images the result is the same as before.
+    same = find_duplicates(df, threshold=2, protected=np.zeros(3, bool))
+    pd.testing.assert_frame_equal(same, plain)

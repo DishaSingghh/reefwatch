@@ -211,7 +211,9 @@ def main(argv: list[str] | None = None) -> None:
             for r in (args.runs or [rcfg.runs.main, rcfg.runs.baseline])]  # fmt: skip
 
     protocol = rcfg.test.protocol
-    man = root / cfg.paths.manifests
+    # A later version reads its own manifests; its test set must still match version 1's frozen
+    # hash (--hash-file defaults to the committed data/splits/TEST_HASH.txt).
+    man = root / versioned(cfg.paths.manifests, version_of(rcfg))
     splits = pd.read_parquet(man / "splits.parquet")
     h = check_frozen(splits, protocol, Path(args.hash_file))
     log.info("test set matches the frozen hash %s...", h[:12])
