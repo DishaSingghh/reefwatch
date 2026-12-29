@@ -1,0 +1,48 @@
+# Demo app (app/streamlit_app.py, reefwatch.demo). Every value here is either the setting the
+# results were produced with or says where it comes from; nothing is tuned for the app.
+
+model:
+  # A model folder made by `python -m reefwatch.demo.bundle` (summary.json, calibration.json and
+  # best.pt, or an ensemble with its members). Local path, relative to the repository, ...
+  run: models/reefwatch_v1
+  # ... or a Hugging Face model repo holding that folder, downloaded once and then cached.
+  # The environment variables REEFWATCH_MODEL_RUN and REEFWATCH_HF_REPO override both.
+  hf_repo: null
+  hf_revision: null
+  device: cpu
+
+points:                  # grid of scored points on every photo
+  rows: 5
+  cols: 5
+  crop_px: 512           # patch cut exactly like the training patches (configs/data.yaml)
+  store_px: 256
+  jpeg_quality: 90
+  batch_size: 64
+
+quality:                 # as configs/comparability.yaml
+  long_side: 1024
+  dark_window: 15
+
+gates:                   # the hard photo gates of the pair evaluation (configs/pair_model.yaml)
+  clip_max: 0.25         # photo left out if more than this share of pixels is clipped
+  # Sharpness limit: the pair evaluation used the 2% quantile of log Laplacian variance over all
+  # NOAA photos (results/pair_eval, "lapvar_min"). null = not checked, as the value is not
+  # stored in the repository.
+  lapvar_min: null
+  min_photos: 10         # usable photos per survey, else REVIEW (as in the evaluation)
+  min_points: 100        # scored points per survey, else REVIEW
+
+decision:                # significance rule B2 (configs/pair_model.yaml)
+  group: hard_coral
+  change_min_pp: 10
+  alpha: 0.05
+
+tested:                  # B2 on the 81 NOAA site pairs, final run 2026-12-26 (README, Results)
+  stable_pairs: 40
+  false_alarms: 2
+  changed_pairs: 41
+  caught: 33
+  sites: 70
+
+display:
+  thumb_px: 900          # long side of the photos shown with their points
