@@ -5,10 +5,21 @@ import pytest
 pytest.importorskip("torch")
 pytest.importorskip("torchvision")
 
-import numpy as np  # noqa: E402
-from PIL import Image  # noqa: E402
+import random  # noqa: E402
 
-from reefwatch.data.transforms import CenterJitterCrop, eval_transform, train_transform  # noqa: E402
+import numpy as np  # noqa: E402
+import torch  # noqa: E402
+from PIL import Image  # noqa: E402
+from torchvision.transforms.v2 import functional as F  # noqa: E402
+
+from reefwatch.data.transforms import (  # noqa: E402
+    CenterJitterCrop,
+    FastTrainTransform,
+    ToModelInput,
+    adjust_hue,
+    eval_transform,
+    train_transform,
+)
 
 
 def test_centre_stays_within_max_shift():
@@ -38,3 +49,43 @@ def test_output_shapes():
     assert tuple(train_transform(224, 16, mean, std)(img).shape) == (3, 224, 224)
     out = eval_transform(224, mean, std)
     assert (out(img) == out(img)).all()  # eval is deterministic
+
+
+def reef_like(seed: int, size: int = 256) -> Image.Image:
+    """Smooth random colours, so hue and blur have something to act on."""
+    import cv2
+
+    rng = np.random.default_rng(seed)
+    a = rng.normal(110, 45, (size, size, 3)).clip(0, 255).astype(np.uint8)
+    return Image.fromarray(cv2.GaussianBlur(a, (0, 0), 2))
+
+
+def test_hue_tables_match_torchvision():
+    for seed, img in enumerate([reef_like(0, 64), Image.fromarray(
+            np.random.default_rng(1).integers(0, 256, (64, 64, 3), dtype=np.uint8))]):  # fmt: skip
+        for hf in (-0.02, -0.0137, 0.0, 0.004, 0.0199, 0.3):
+            assert np.array_equal(np.asarray(adjust_hue(img, hf)),
+                                  np.asarray(F.adjust_hue(img, hf))), (seed, hf)  # fmt: skip
+
+
+def test_fast_transform_gives_the_same_images():
+    mean, std = (0.485, 0.456, 0.406), (0.229, 0.224, 0.225)
+    slow = train_transform(224, 16, mean, std)
+    fast, to_input = FastTrainTransform(224, 16), ToModelInput(mean, std)
+    blurs = []
+    make_params = fast.blur.make_params
+    fast.blur.make_params = lambda flat: blurs.append(1) or make_params(flat)
+    for seed in range(40):
+        img = reef_like(seed)
+        outs = []
+        for t, crop in ((slow, slow.transforms[0]), (fast, fast.crop)):
+            torch.manual_seed(seed)
+            random.seed(seed)
+            crop.rng.seed(seed)
+            outs.append(t(img))
+        assert outs[1].dtype == torch.uint8 and tuple(outs[1].shape) == (3, 224, 224)
+        assert torch.equal(to_input(outs[1].unsqueeze(0))[0], outs[0]), seed
+    assert 0 < len(blurs) < 40  # both branches of the random blur were compared
+    # A batch of floats passes through unchanged.
+    x = torch.rand(2, 3, 4, 4)
+    assert to_input(x) is x

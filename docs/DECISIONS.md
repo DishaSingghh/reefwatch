@@ -426,3 +426,21 @@ Recorded from the Colab runs (notebook 11, sections 1 and 2), before any version
   through duplicates) kept together, its val and cal are lopsided (505 and 16 images). Version 2,
   like version 1, uses only the official split, so this changes nothing here; a cross-source
   result would need a better-balanced group split first.
+
+## 2026-12-29 — Faster training augmentation, same output
+
+The version 2 training trial on Colab ran at the speed version 1 reached (about 117 patches a
+second), which would make each seed take about 17 hours. Colab's two CPU cores, not the GPU, set
+that speed: the augmentation took about 5.5 ms per patch, half of it in torchvision's PIL hue
+shift and its blur. `FastTrainTransform` (`reefwatch.data.transforms`) now does the same work in
+about 2.5 ms:
+
+- the hue shift reads PIL's own RGB/HSV conversions from two tables built once over every 24-bit
+  colour, instead of converting each patch;
+- the blur runs on the uint8 tensor, as torchvision does internally after a PIL-to-tensor step;
+- scaling and normalisation move to the GPU, with the same torchvision functions.
+
+It makes the same random draws in the same order, so with the same seeds it produces the same
+images as `train_transform`, value for value (tested over 40 seeds, both blur branches). The
+augmentation is therefore unchanged; only its speed differs. `data.fast_augment: true` turns it
+on (default from version 2; version 1 was trained with the original implementation).

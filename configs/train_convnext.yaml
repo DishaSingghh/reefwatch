@@ -13,6 +13,7 @@ data:
   table: null           # optional prepared training table (used by tests)
   img_size: 224         # train/eval input; stored patches are 256 px
   max_shift: 16         # px the crop centre may move in training
+  fast_augment: true    # same augmentation as train_transform, ~3x less CPU (data/transforms.py)
 
 model:
   name: convnext_tiny.fb_in22k_ft_in1k   # timm name
