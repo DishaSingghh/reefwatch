@@ -406,3 +406,41 @@ Choices made while writing the version 2 code, before tier M was fetched, traine
 - **Patches on the Colab disk**: the first export of version 2's patches is also saved on Drive
   as one `.tar` file, since Colab clears its disk every session and reading one file per patch
   from Drive is the slow part.
+
+## 2026-12-28 — Version 2 data built
+
+Recorded from the Colab runs (notebook 11, sections 1 and 2), before any version 2 training:
+
+- **Tier M fetch**: 29,458 of 29,673 images fetched (99.3%); 183 not found on CoralNet, 23 in
+  sources that are now private, 9 with a size mismatch. They are left out, as in tier S.
+- **Manifest** (`data/manifests_v2`): 32,440 images across tiers S, M and test (tier M contains
+  5,845 of tier S's images). Usable: 29,053 training-pool images and the 2,470 test images. The
+  duplicate check (pHash within 8 bits) found 502 look-alike pairs, 22 of them between a training
+  and a test image, whose training copies were removed. Its distance table still has a gap between
+  8 and 10 bits, as in version 1. All 2,470 of version 1's official test images are kept.
+- **Official split** (`data/splits_v2`): train 23,243 images (460,871 points), val 2,905
+  (57,026), cal 2,905 (58,450), test 2,470 (62,320). The test hash is identical to version 1's:
+  `08797d8f04053a8ac68570604bc85e4ef9802e9f5577ef111d2f191560fc3d69`.
+- **Group split**: re-frozen once (`--refreeze group`), never scored. New test hash
+  `07293c97370cdb5f40c682c387935794fc5763f6ecb9604ffeaf028f109dc62a`. With whole sources (merged
+  through duplicates) kept together, its val and cal are lopsided (505 and 16 images). Version 2,
+  like version 1, uses only the official split, so this changes nothing here; a cross-source
+  result would need a better-balanced group split first.
+
+## 2026-12-29 — Faster training augmentation, same output
+
+The version 2 training trial on Colab ran at the speed version 1 reached (about 117 patches a
+second), which would make each seed take about 17 hours. Colab's two CPU cores, not the GPU, set
+that speed: the augmentation took about 5.5 ms per patch, half of it in torchvision's PIL hue
+shift and its blur. `FastTrainTransform` (`reefwatch.data.transforms`) now does the same work in
+about 2.5 ms:
+
+- the hue shift reads PIL's own RGB/HSV conversions from two tables built once over every 24-bit
+  colour, instead of converting each patch;
+- the blur runs on the uint8 tensor, as torchvision does internally after a PIL-to-tensor step;
+- scaling and normalisation move to the GPU, with the same torchvision functions.
+
+It makes the same random draws in the same order, so with the same seeds it produces the same
+images as `train_transform`, value for value (tested over 40 seeds, both blur branches). The
+augmentation is therefore unchanged; only its speed differs. `data.fast_augment: true` turns it
+on (default from version 2; version 1 was trained with the original implementation).

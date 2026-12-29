@@ -42,7 +42,12 @@ from torch.utils.data import DataLoader, WeightedRandomSampler
 
 from reefwatch.data.datasets import PatchDataset, class_names, class_to_l1, training_table
 from reefwatch.data.taxonomy import load_taxonomy
-from reefwatch.data.transforms import eval_transform, train_transform
+from reefwatch.data.transforms import (
+    FastTrainTransform,
+    ToModelInput,
+    eval_transform,
+    train_transform,
+)
 
 log = logging.getLogger(__name__)
 
@@ -166,7 +171,12 @@ def train(cfg) -> dict:
         data_cfg.get("mean", (0.485, 0.456, 0.406)),
         data_cfg.get("std", (0.229, 0.224, 0.225)),
     )
-    t_train = train_transform(cfg.data.img_size, cfg.data.max_shift, mean, std)
+    # Same augmentation either way; the fast one returns uint8 and is normalised on the GPU.
+    if cfg.data.get("fast_augment", False):
+        t_train = FastTrainTransform(cfg.data.img_size, cfg.data.max_shift)
+    else:
+        t_train = train_transform(cfg.data.img_size, cfg.data.max_shift, mean, std)
+    to_input = ToModelInput(mean, std)
     t_eval = eval_transform(cfg.data.img_size, mean, std)
     root = cfg.data.patches
 
@@ -224,7 +234,7 @@ def train(cfg) -> dict:
         for step, (x, y) in enumerate(loader(tr, t_train, sampler)):
             if step >= steps_per_epoch:
                 break
-            x, y = x.to(device, non_blocking=True), y.to(device, non_blocking=True)
+            x, y = to_input(x.to(device, non_blocking=True)), y.to(device, non_blocking=True)
             with torch.autocast(device.type, dtype=torch.float16, enabled=amp):
                 loss = loss_fn(model(x), y)
             opt.zero_grad(set_to_none=True)
