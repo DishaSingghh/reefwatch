@@ -8,12 +8,18 @@ Given two photo-surveys of the same reef site, ReefWatch returns one of:
 |---|---|
 | `LIKELY_CHANGE` | likely visible habitat change |
 | `NO_CLEAR_CHANGE` | no clear visible change |
-| `REVIEW` | evidence insufficient (image quality, registration, uncertainty) |
+| `REVIEW` | evidence insufficient (too few usable photos or points to decide) |
 
 It is decision support for image review, not an ecological diagnosis. Out of scope: causes of change, reef health scores, bleaching or disease diagnosis, species-level ID.
 
 **Project question.** Do image-comparability signals and calibrated abstention reduce false change
 alerts compared with naively subtracting two cover estimates?
+
+**Short answer so far (version 1):** on real NOAA survey pairs, no. A plain significance test on the
+classifier's calibrated cover, with photo-clustered errors, raised the fewest false alarms (5%) and
+answered every pair; the learned abstaining rule matched its false alarms but caught far fewer
+changes. The write-up is [`docs/REPORT.md`](docs/REPORT.md), the model card
+[`docs/MODEL_CARD.md`](docs/MODEL_CARD.md).
 
 ## Status
 
@@ -23,7 +29,10 @@ alerts compared with naively subtracting two cover estimates?
 | Real repeat surveys (NOAA permanent sites, 2012-2025) | expert change labels and photos ready |
 | Evaluation (frozen test set, NOAA cover, no-learning baselines) | done, see [Results](#results) |
 | Comparability-aware pair model and abstaining decision rule | evaluated: no gain over a significance test on real pairs ([Results](#results)) |
-| Synthetic stress test, demo app, report | next |
+| Version 2 classifier (about 23,000 training images, 3 seeds) | data built, training next |
+| Synthetic stress test (degraded NOAA photos, reef unchanged) | code ready, not run yet |
+| Demo app with PDF report | built, see [Demo app](#demo-app); not deployed yet |
+| Write-up and model card | [`docs/REPORT.md`](docs/REPORT.md), [`docs/MODEL_CARD.md`](docs/MODEL_CARD.md) (version 1) |
 
 Evaluation rules are written down in [`docs/DECISIONS.md`](docs/DECISIONS.md) and the locked
 [`docs/TEST_PLAN.md`](docs/TEST_PLAN.md) before results are produced. The Colab notebooks in `notebooks/` run each step on Google Drive data, in order.
@@ -140,6 +149,30 @@ python -m reefwatch.evaluation.test_eval --root "$ROOT" --patches /content/test_
 
 Once scored, the command prints the stored result instead of scoring again.
 
+## Demo app
+
+[`app/streamlit_app.py`](app/streamlit_app.py) compares two surveys of one site (all photos of the
+site at two times) with the rule that did best on real pairs: a 5 x 5 grid of scored points per
+photo, the evaluation's photo gates, cover with photo-clustered errors, and the significance test.
+It answers `REVIEW` when a survey has fewer usable photos or points than the tested pairs (10 and
+100). Pages: **Compare** (uploads), **Result** (decision and reasons, points on the photos, cover per
+group with 95% intervals, photo quality, PDF report), **Evidence** (this README's Results section)
+and **About and limits** (model card, licences). Its logic is in `src/reefwatch/demo` and tested.
+
+```bash
+uv sync --extra app
+# Pack a finished run into a small folder (summary, calibration, weights, checksums).
+python -m reefwatch.demo.bundle --run "$ROOT/results/convnext_s_official_seed0" --out models/reefwatch_v1
+uv run streamlit run app/streamlit_app.py
+```
+
+The app loads `model.run` from [`configs/app.yaml`](configs/app.yaml), or the folder named by
+`REEFWATCH_MODEL_RUN`. Weights never go into Git. To deploy on Streamlit Community Cloud, upload the
+bundle folder to a Hugging Face model repository, set `REEFWATCH_HF_REPO` (and `HF_TOKEN` if the
+repository is private) in the app's secrets, and deploy `app/streamlit_app.py`;
+[`app/requirements.txt`](app/requirements.txt) installs CPU-only PyTorch. The weights carry the
+training labels' licence (CC BY-NC-SA 4.0: non-commercial, share-alike).
+
 ## Setup
 
 ```bash
@@ -158,10 +191,10 @@ No data is committed. See [`data/README.md`](data/README.md) for download steps 
 ## Layout
 
 ```
-configs/        taxonomy.yaml (single label source), data.yaml
-src/reefwatch/  data, models, comparability, change, perturb, decision, evaluation
+configs/        taxonomy.yaml (single label source), data.yaml, one file per step, app.yaml
+src/reefwatch/  data, models, comparability, change, perturb, decision, evaluation, demo
 tests/          pytest suite (fast tests run in CI)
-docs/           DECISIONS, TEST_PLAN, DATA_LICENSES
+docs/           REPORT, MODEL_CARD, DECISIONS, TEST_PLAN, DATA_LICENSES
 reports/        figures and tables generated from results/
 app/            Streamlit demo
 ```
