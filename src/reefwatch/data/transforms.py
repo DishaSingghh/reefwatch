@@ -95,17 +95,27 @@ def _pack(a: np.ndarray) -> np.ndarray:
     return (a[..., 0] << 16) | (a[..., 1] << 8) | a[..., 2]
 
 
-def hue_tables() -> tuple[np.ndarray, np.ndarray]:
+def hue_tables(rows_per_chunk: int = 256) -> tuple[np.ndarray, np.ndarray]:
     """PIL's RGB -> HSV and HSV -> RGB conversions for every 24-bit colour, as packed uint32
-    tables (64 MB each). Built once per process in about a second, by PIL itself."""
+    tables (64 MB each). Built once per process in about a second, by PIL itself.
+
+    The 2^24 colours are converted ``rows_per_chunk`` x 4096 at a time (1M colours, about 30 MB
+    of scratch), so building needs little memory beyond the two tables themselves. PIL converts
+    every pixel on its own, so the chunks give exactly the values of one big conversion."""
     global _HUE_TABLES
     if _HUE_TABLES is None:
-        i = np.arange(1 << 24, dtype=np.uint32)
-        every = np.stack([(i >> 16) & 255, (i >> 8) & 255, i & 255], -1).astype(np.uint8)
-        every = every.reshape(4096, 4096, 3)
-        to_hsv = _pack(np.asarray(Image.fromarray(every, "RGB").convert("HSV"))).ravel()
-        h, s, v = (Image.fromarray(np.ascontiguousarray(every[..., k])) for k in range(3))
-        to_rgb = _pack(np.asarray(Image.merge("HSV", (h, s, v)).convert("RGB"))).ravel()
+        side = 4096
+        to_hsv = np.empty(side * side, dtype=np.uint32)
+        to_rgb = np.empty(side * side, dtype=np.uint32)
+        for start in range(0, side, rows_per_chunk):
+            rows = min(rows_per_chunk, side - start)
+            c = np.arange(start * side, (start + rows) * side, dtype=np.uint32)
+            c = c.reshape(rows, side)
+            every = np.stack([c >> 16, (c >> 8) & 255, c & 255], -1).astype(np.uint8)
+            sl = slice(start * side, (start + rows) * side)
+            to_hsv[sl] = _pack(np.asarray(Image.fromarray(every, "RGB").convert("HSV"))).ravel()
+            h, s, v = (Image.fromarray(np.ascontiguousarray(every[..., k])) for k in range(3))
+            to_rgb[sl] = _pack(np.asarray(Image.merge("HSV", (h, s, v)).convert("RGB"))).ravel()
         _HUE_TABLES = (to_hsv, to_rgb)
     return _HUE_TABLES
 

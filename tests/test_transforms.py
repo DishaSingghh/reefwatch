@@ -89,3 +89,18 @@ def test_fast_transform_gives_the_same_images():
     # A batch of floats passes through unchanged.
     x = torch.rand(2, 3, 4, 4)
     assert to_input(x) is x
+
+
+def test_hue_tables_built_in_chunks_match_pil(monkeypatch):
+    import reefwatch.data.transforms as T
+
+    monkeypatch.setattr(T, "_HUE_TABLES", None)
+    to_hsv, to_rgb = T.hue_tables(rows_per_chunk=1000)  # last chunk is shorter (4096 rows)
+    rgb = np.random.default_rng(0).integers(0, 256, (1, 5000, 3), dtype=np.uint8)
+    rgb[0, :4] = [[0, 0, 0], [255, 255, 255], [255, 0, 0], [12, 200, 77]]
+    hsv = np.asarray(Image.fromarray(rgb, "RGB").convert("HSV"))
+    assert np.array_equal(to_hsv[T._pack(rgb)], T._pack(hsv))
+    back = Image.merge(
+        "HSV", [Image.fromarray(np.ascontiguousarray(hsv[..., k])) for k in range(3)]
+    )
+    assert np.array_equal(to_rgb[T._pack(hsv)], T._pack(np.asarray(back.convert("RGB"))))
