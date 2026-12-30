@@ -21,6 +21,8 @@ data/splits_v2/*
 *.onnx
 *.parquet
 results/
+# App model bundles (reefwatch.demo.bundle)
+/models/
 wandb/
 mlruns/
 

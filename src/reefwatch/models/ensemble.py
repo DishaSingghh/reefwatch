@@ -58,10 +58,17 @@ def is_ensemble(run: str | Path) -> bool:
 
 def member_runs(run: str | Path) -> list[Path]:
     """The member run folders of an ensemble, seed 0 first. Stored relative to the ensemble
-    folder's parent, so the results folder can be moved as a whole."""
+    folder's parent, so the results folder can be moved as a whole; a relative path that exists
+    inside the ensemble folder itself is used from there (how ``reefwatch.demo.bundle`` packs an
+    ensemble into one folder)."""
     run = Path(run)
-    return [Path(m) if Path(m).is_absolute() else run.parent / m
-            for m in read_summary(run)["members"]]  # fmt: skip
+    out = []
+    for m in read_summary(run)["members"]:
+        p = Path(m)
+        if not p.is_absolute():
+            p = run / m if (run / m).is_dir() else run.parent / m
+        out.append(p)
+    return out
 
 
 def _get(cfg: dict, keys: tuple[str, ...]):
