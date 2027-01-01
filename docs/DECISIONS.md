@@ -444,3 +444,34 @@ It makes the same random draws in the same order, so with the same seeds it prod
 images as `train_transform`, value for value (tested over 40 seeds, both blur branches). The
 augmentation is therefore unchanged; only its speed differs. `data.fast_augment: true` turns it
 on (default from version 2; version 1 was trained with the original implementation).
+
+## 2027-01-01 — Version 2 training moves to an AWS GPU machine
+
+Colab's free GPU time has an unpublished usage limit. Seed 0 of version 2 reached it after 3 of
+15 epochs (best validation genus macro recall, the selection metric, .7274 at epoch 2), and the
+remaining work (12 epochs of seed 0, seeds 1 and 2, the probe) needs about 35 more GPU hours. It moves to an
+AWS g4dn.xlarge: the same GPU (NVIDIA T4), 4 CPU cores instead of 2, 16 GB of memory.
+`scripts/aws_train_v2.sh` runs notebook 11's sections 4 to 6 there, with the same commands;
+`notebooks/12_aws_training.ipynb` copies the data to an S3 bucket and the results back to Drive.
+
+What stays the same: code, configs, data (`manifests_v2`, the same patch archive, the frozen
+splits), epochs, early stopping, the validation metric that picks the best epoch, and the run
+folder names in `configs/results_v2.yaml`.
+
+What differs, and why it does not change what is measured:
+
+- **Data loader processes: 4 instead of 2** (`workers=4`), because the machine has 4 cores and
+  Colab's speed was set by its 2. Which patches are drawn, and in what order, is seeded by
+  (seed, epoch) and does not depend on it. Only the random draws of the augmentation (crop
+  offset, flips, colour jitter, blur) differ, and those already differ after any resume, because the
+  checkpoint does not store each loader process's random state.
+- **Seed 0 resumes after epoch 3** from the checkpoint saved on Colab (weights, optimiser,
+  learning-rate schedule, early-stopping state), as it would have after a Colab disconnect.
+- **PyTorch and timm versions** may differ from Colab's; the script prints both and
+  `summary.json` of each run records the full config.
+
+No test patch goes to the machine: the patch archive holds the train, val and cal patches only,
+as on Colab. The manifest tables list every split, as on Colab; training, the probe and
+calibration read only train, val and cal. Nothing of the NOAA surveys or the change pairs goes there. Scoring
+(notebook 11, section 7) still runs once, on Colab, after all three seeds, the ensemble and the
+probe are on Drive.
