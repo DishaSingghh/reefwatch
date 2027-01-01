@@ -29,13 +29,14 @@ changes. The write-up is [`docs/REPORT.md`](docs/REPORT.md), the model card
 | Real repeat surveys (NOAA permanent sites, 2012-2025) | expert change labels and photos ready |
 | Evaluation (frozen test set, NOAA cover, no-learning baselines) | done, see [Results](#results) |
 | Comparability-aware pair model and abstaining decision rule | evaluated: no gain over a significance test on real pairs ([Results](#results)) |
-| Version 2 classifier (about 23,000 training images, 3 seeds) | data built, training next |
+| Version 2 classifier (about 23,000 training images, 3 seeds) | data built; seed 0 at 3 of 15 epochs, training continues on an AWS GPU |
 | Synthetic stress test (degraded NOAA photos, reef unchanged) | code ready, not run yet |
 | Demo app with PDF report | built, see [Demo app](#demo-app); not deployed yet |
 | Write-up and model card | [`docs/REPORT.md`](docs/REPORT.md), [`docs/MODEL_CARD.md`](docs/MODEL_CARD.md) (version 1) |
 
 Evaluation rules are written down in [`docs/DECISIONS.md`](docs/DECISIONS.md) and the locked
-[`docs/TEST_PLAN.md`](docs/TEST_PLAN.md) before results are produced. The Colab notebooks in `notebooks/` run each step on Google Drive data, in order.
+[`docs/TEST_PLAN.md`](docs/TEST_PLAN.md) before results are produced. The Colab notebooks in `notebooks/` run each step on Google Drive data, in order;
+`scripts/aws_train_v2.sh` runs version 2 training on an AWS GPU machine when Colab's free GPU time runs out (notebook 12).
 
 ## Results
 
@@ -197,6 +198,8 @@ tests/          pytest suite (fast tests run in CI)
 docs/           REPORT, MODEL_CARD, DECISIONS, TEST_PLAN, DATA_LICENSES
 reports/        figures and tables generated from results/
 app/            Streamlit demo
+notebooks/      Colab notebooks, one per step
+scripts/        aws_train_v2.sh (version 2 training on an AWS GPU machine)
 ```
 
 ## Licence
