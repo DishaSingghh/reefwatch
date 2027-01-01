@@ -475,3 +475,8 @@ as on Colab. The manifest tables list every split, as on Colab; training, the pr
 calibration read only train, val and cal. Nothing of the NOAA surveys or the change pairs goes there. Scoring
 (notebook 11, section 7) still runs once, on Colab, after all three seeds, the ensemble and the
 probe are on Drive.
+
+New AWS accounts can be refused GPU quota. In that case `notebooks/13_kaggle_training.ipynb`
+runs the same script, with the same bucket, on a free Kaggle notebook: also a T4 with 4 CPU
+cores, runs of up to 12 hours that resume from the last finished epoch. Everything above applies
+unchanged.

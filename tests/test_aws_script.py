@@ -1,5 +1,7 @@
 """scripts/aws_train_v2.sh: same commands as notebook 11, resumes, skips finished steps.
 
+Used on AWS (notebook 12) and on Kaggle (notebook 13, with its own Python).
+
 The dry run replaces aws, nvidia-smi and the environment's python with small stand-ins, so it
 needs neither a GPU nor AWS.
 """
@@ -26,7 +28,7 @@ echo "aws $*" >> "$LOG"
 map() { echo "$1" | sed "s#^s3://#$FAKES3/#"; }
 src=$(map "$1"); dst=$(map "$2")
 case $op in
-  cp) mkdir -p "$(dirname "$dst")"; cp "$src" "$dst" ;;
+  cp) if [ "$2" = - ]; then cat "$src"; else mkdir -p "$(dirname "$dst")"; cp "$src" "$dst"; fi ;;
   sync) [ -d "$src" ] || exit 0; mkdir -p "$dst"
         (cd "$src" && find . -type f ! -name '*.tmp*' -exec cp --parents {} "$dst" \;) ;;
 esac
@@ -70,18 +72,21 @@ def test_script_matches_notebook_11_and_results_config():
     assert {"convnext_m_official_ensemble", "dinov2_probe_m_official"} <= names
     for name in names:
         assert name in script, name
-    nb12 = json.loads((ROOT / "notebooks" / "12_aws_training.ipynb").read_text())
-    assert any("scripts/aws_train_v2.sh" in "".join(c["source"]) for c in nb12["cells"])
+    for nb_name in ("12_aws_training.ipynb", "13_kaggle_training.ipynb"):
+        nb = json.loads((ROOT / "notebooks" / nb_name).read_text())
+        assert any("scripts/aws_train_v2.sh" in "".join(c["source"]) for c in nb["cells"])
 
 
 @pytest.mark.skipif(shutil.which("tar") is None, reason="needs tar")
-def test_dry_run_resumes_skips_and_uploads(tmp_path):
+@pytest.mark.parametrize("own_python", [False, True], ids=["aws", "kaggle"])
+def test_dry_run_resumes_skips_and_uploads(tmp_path, own_python):
     home, bin_dir, s3 = tmp_path / "home", tmp_path / "bin", tmp_path / "s3"
     (home / "venv" / "bin").mkdir(parents=True)
     bin_dir.mkdir()
     _exe(bin_dir / "aws", FAKE_AWS)
     _exe(bin_dir / "nvidia-smi", "#!/usr/bin/env bash\necho Tesla T4\n")
-    _exe(home / "venv" / "bin" / "python", FAKE_PYTHON)
+    py = (bin_dir if own_python else home / "venv" / "bin") / "python"
+    _exe(py, FAKE_PYTHON)
 
     bucket = s3 / "bucket"
     (bucket / "data" / "manifests_v2").mkdir(parents=True)
@@ -104,8 +109,13 @@ def test_dry_run_resumes_skips_and_uploads(tmp_path):
         "HOME": str(home), "PATH": f"{bin_dir}:{os.environ['PATH']}", "BUCKET": "s3://bucket/",
         "FAKES3": str(s3), "LOG": str(log), "REAL_PY": sys.executable,
     }  # fmt: skip
-    out = subprocess.run(["bash", str(SCRIPT)], env=env, capture_output=True, text=True,
+    steps = []
+    if own_python:  # Kaggle: PyTorch is already installed, so no setup step
+        env |= {"PY": str(py), "WORK": str(tmp_path / "work")}
+        steps = ["data", "seeds", "ensemble", "probe", "upload"]
+    out = subprocess.run(["bash", str(SCRIPT), *steps], env=env, capture_output=True, text=True,
                          timeout=120, check=True).stdout  # fmt: skip
+    work = tmp_path / "work" if own_python else home / "rw"
 
     calls = log.read_text()
     assert "3 patch files" in out and "seed 1 already finished" in out
@@ -113,6 +123,7 @@ def test_dry_run_resumes_skips_and_uploads(tmp_path):
     assert "start: after epoch 3" in calls and "start: fresh" in calls
     assert "workers=4" in calls
     assert "-m reefwatch.models.ensemble" in calls and "-m reefwatch.models.calibrate" in calls
-    assert (home / "rw" / "patches_v2" / ".complete").exists()
+    assert (work / "patches_v2" / ".complete").exists()
+    assert not list(work.glob("*.tar"))  # streamed, never stored
     assert (bucket / "results" / "convnext_m_official_seed2" / "summary.json").exists()
     assert not list((bucket / "results").rglob("*.tmp"))  # half-written checkpoints stay local
