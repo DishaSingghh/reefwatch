@@ -36,7 +36,7 @@ changes. The write-up is [`docs/REPORT.md`](docs/REPORT.md), the model card
 
 Evaluation rules are written down in [`docs/DECISIONS.md`](docs/DECISIONS.md) and the locked
 [`docs/TEST_PLAN.md`](docs/TEST_PLAN.md) before results are produced. The Colab notebooks in `notebooks/` run each step on Google Drive data, in order;
-`scripts/aws_train_v2.sh` runs version 2 training on an AWS GPU machine when Colab's free GPU time runs out (notebook 12).
+`scripts/aws_train_v2.sh` runs version 2 training on an AWS GPU machine (notebook 12) or a free Kaggle notebook (notebook 13) when Colab's free GPU time runs out.
 
 ## Results
 
@@ -199,7 +199,7 @@ docs/           REPORT, MODEL_CARD, DECISIONS, TEST_PLAN, DATA_LICENSES
 reports/        figures and tables generated from results/
 app/            Streamlit demo
 notebooks/      Colab notebooks, one per step
-scripts/        aws_train_v2.sh (version 2 training on an AWS GPU machine)
+scripts/        aws_train_v2.sh (version 2 training on an AWS GPU machine or Kaggle)
 ```
 
 ## Licence
